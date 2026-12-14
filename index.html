@@ -1,0 +1,3246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Merch Assistant</title>
+  <meta name="claude:search" content="An internal sales tool for estimating apparel production delivery dates and minimum order quantities. Pick an item, style, color and decoration technique, enter a payment date, and get standard and rush delivery dates plus MOQ. Light, compact form layout with product photo swatches and an answer panel.">
+  <style>
+/* ── Reset ─────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+/* ── Tokens ─────────────────────────────────────────────── */
+:root {
+  --bg:        #0f0f0f;
+  --surface:   #1a1a1a;
+  --surface2:  #242424;
+  --border:    #2e2e2e;
+  --accent:    #c8f060;
+  --accent-dim:#8aab3a;
+  --text:      #e8e8e8;
+  --text-sub:  #888;
+  --red:       #ff5a5a;
+  --standard:  #4fa8e8;
+  --expedited: #f4a932;
+  --radius:    8px;
+  --radius-lg: 12px;
+}
+
+/* ── Base ───────────────────────────────────────────────── */
+body {
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* ── Header ─────────────────────────────────────────────── */
+header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.logo-mark {
+  display: flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px;
+  background: var(--accent); color: #0f0f0f;
+  font-weight: 800; font-size: 13px;
+  border-radius: 7px; letter-spacing: 0.5px; flex-shrink: 0;
+}
+h1 { font-size: 15px; font-weight: 700; color: var(--text); letter-spacing: -0.2px; }
+.tagline { font-size: 11px; color: var(--text-sub); margin-top: 1px; }
+
+/* ── Main ───────────────────────────────────────────────── */
+main { padding: 14px 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+
+/* ── Field Group ────────────────────────────────────────── */
+.field-group { display: flex; flex-direction: column; gap: 7px; }
+
+.field-label {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 11px; font-weight: 700; color: var(--text-sub);
+  text-transform: uppercase; letter-spacing: 0.6px;
+}
+.step {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px;
+  background: var(--accent); color: #0f0f0f;
+  font-size: 10px; font-weight: 800; border-radius: 50%; flex-shrink: 0;
+}
+.multi-hint {
+  font-size: 10px; font-weight: 500; color: var(--text-sub);
+  text-transform: none; letter-spacing: 0; margin-left: 2px;
+}
+.field-hint { font-size: 11px; color: var(--red); padding-left: 2px; margin-top: -2px; }
+
+/* ── Select ─────────────────────────────────────────────── */
+.select-wrapper { position: relative; }
+.select-wrapper::after {
+  content: "▾"; position: absolute; right: 11px; top: 50%;
+  transform: translateY(-50%); color: var(--text-sub); pointer-events: none; font-size: 11px;
+}
+select {
+  width: 100%; appearance: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); padding: 9px 32px 9px 11px; font-size: 13px;
+  cursor: pointer; outline: none; transition: border-color 0.15s;
+}
+select:focus { border-color: var(--accent); }
+optgroup { color: var(--text-sub); font-size: 11px; }
+option   { color: var(--text); background: var(--surface); }
+option:disabled { color: var(--text-sub); font-style: italic; }
+
+/* ── Color Row ──────────────────────────────────────────── */
+.color-row { display: flex; gap: 5px; }
+.color-card { position: relative; cursor: pointer; flex: 1 1 0; min-width: 0; }
+.color-card input[type="radio"] { position: absolute; opacity: 0; width: 0; height: 0; }
+.color-label {
+  display: flex; align-items: center; justify-content: center; height: 100%;
+  text-align: center; padding: 8px 6px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  font-size: 11.5px; font-weight: 500; line-height: 1.3; min-height: 44px;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.color-card input:checked + .color-label {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent);
+}
+.color-card:hover:not(.disabled) .color-label { border-color: var(--accent-dim); }
+
+/* Disabled color section */
+.color-row.disabled { opacity: 0.3; pointer-events: none; }
+
+/* ── Technique Dropdown (multi-select) ──────────────────── */
+.tech-dropdown { position: relative; }
+
+.tech-trigger {
+  width: 100%; display: flex; align-items: center; justify-content: space-between;
+  appearance: none; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); padding: 9px 11px;
+  font-size: 13px; cursor: pointer; outline: none;
+  transition: border-color 0.15s; text-align: left;
+}
+.tech-trigger:hover, .tech-trigger.open { border-color: var(--accent); }
+.tech-trigger-arrow { color: var(--text-sub); font-size: 11px; flex-shrink: 0; transition: transform 0.15s; }
+.tech-trigger.open .tech-trigger-arrow { transform: rotate(180deg); }
+
+.tech-menu {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 100;
+  background: var(--surface2); border: 1px solid var(--accent);
+  border-radius: var(--radius); overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+}
+.tech-option {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 12px; cursor: pointer;
+  transition: background 0.1s;
+  user-select: none;
+}
+.tech-option:hover { background: var(--surface); }
+.tech-option.selected { background: color-mix(in srgb, var(--accent) 8%, var(--surface2)); }
+
+.tech-opt-check {
+  width: 14px; height: 14px; flex-shrink: 0;
+  border: 1.5px solid var(--border); border-radius: 3px;
+  display: flex; align-items: center; justify-content: center;
+  transition: border-color 0.15s, background 0.15s;
+}
+.tech-option.selected .tech-opt-check { border-color: var(--accent); background: var(--accent); }
+.tech-opt-check::after {
+  content: ""; display: none;
+  width: 7px; height: 4px;
+  border-left: 2px solid #0f0f0f; border-bottom: 2px solid #0f0f0f;
+  transform: rotate(-45deg) translateY(-1px);
+}
+.tech-option.selected .tech-opt-check::after { display: block; }
+.tech-opt-label { font-size: 12.5px; color: var(--text); line-height: 1.3; }
+.tech-option.selected .tech-opt-label { color: var(--accent); font-weight: 500; }
+
+/* Selected tags */
+.tech-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+.tech-tag {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 8px; border-radius: 20px;
+  background: color-mix(in srgb, var(--accent) 15%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  font-size: 11px; font-weight: 500; color: var(--accent);
+}
+.tech-tag-remove {
+  cursor: pointer; color: var(--accent-dim); font-size: 12px; line-height: 1;
+  transition: color 0.1s;
+}
+.tech-tag-remove:hover { color: var(--red); }
+
+/* ── Embroidery sub-question ────────────────────────────── */
+.sub-question {
+  font-size: 12px; font-weight: 600; color: var(--text);
+  margin-bottom: 7px; padding-left: 2px; line-height: 1.4;
+}
+#embroidery-width-section {
+  margin-top: 10px; padding: 11px 12px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--border));
+  border-radius: var(--radius);
+}
+
+/* ── Date Input ─────────────────────────────────────────── */
+input[type="date"] {
+  width: 100%; appearance: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); padding: 9px 11px; font-size: 13px;
+  outline: none; transition: border-color 0.15s; cursor: pointer;
+}
+input[type="date"]:focus { border-color: var(--accent); }
+input[type="date"].error { border-color: var(--red); }
+input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.6); cursor: pointer; }
+
+/* ── Calculate Button ───────────────────────────────────── */
+#calculate-wrap { padding-top: 2px; }
+#calculate-btn {
+  width: 100%; padding: 11px;
+  background: var(--accent); color: #0f0f0f;
+  font-size: 13px; font-weight: 700; border: none; border-radius: var(--radius);
+  cursor: pointer; letter-spacing: 0.2px; transition: opacity 0.2s, transform 0.1s;
+}
+#calculate-btn:disabled { background: var(--surface2); color: var(--text-sub); cursor: not-allowed; }
+#calculate-btn:not(:disabled):hover  { opacity: 0.88; }
+#calculate-btn:not(:disabled):active { transform: scale(0.98); }
+
+/* ── Results ────────────────────────────────────────────── */
+#results { display: flex; flex-direction: column; gap: 11px; }
+.results-header { display: flex; align-items: center; justify-content: space-between; }
+.results-title {
+  font-size: 11px; font-weight: 700; color: var(--text-sub);
+  text-transform: uppercase; letter-spacing: 0.6px;
+}
+.reset-btn {
+  background: none; border: 1px solid var(--border); border-radius: 5px;
+  color: var(--text-sub); font-size: 11px; padding: 3px 9px;
+  cursor: pointer; transition: border-color 0.15s, color 0.15s;
+}
+.reset-btn:hover { border-color: var(--text-sub); color: var(--text); }
+
+.result-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.result-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 13px 12px;
+  display: flex; flex-direction: column; gap: 4px;
+  position: relative; overflow: hidden;
+}
+.result-card::before {
+  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+}
+.result-card.standard::before  { background: var(--standard); }
+.result-card.expedited::before { background: var(--expedited); }
+.result-card-label { font-size: 11px; font-weight: 600; color: var(--text-sub); }
+.result-card-date  { font-size: 17px; font-weight: 800; color: var(--text); letter-spacing: -0.4px; line-height: 1.15; margin-top: 5px; }
+.result-card-weeks { font-size: 10px; color: var(--text-sub); margin-top: 2px; }
+.result-card.na { opacity: 0.38; }
+.result-card.na .result-card-date { font-size: 13px; }
+
+/* MOQ */
+.moq-row {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 9px 12px;
+}
+.moq-label { font-size: 11px; font-weight: 700; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.5px; }
+.moq-value { font-size: 15px; font-weight: 800; color: var(--accent); }
+
+/* Notes */
+.notes-area {
+  background: color-mix(in srgb, var(--red) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--red) 30%, var(--border));
+  border-radius: var(--radius); padding: 11px 12px;
+}
+.notes-title {
+  font-size: 11px; font-weight: 700; color: var(--red);
+  text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 7px;
+}
+#notes-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+#notes-list li {
+  font-size: 12px; color: #ffb3b3;
+  padding-left: 14px; position: relative; line-height: 1.5;
+}
+#notes-list li::before {
+  content: "✦"; position: absolute; left: 0; top: 1px;
+  color: var(--red); font-size: 9px;
+}
+
+
+/* ── Add Row Button ─────────────────────────────────────── */
+#add-row-wrap { display: flex; justify-content: center; }
+.add-row-btn {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 20px;
+  background: none;
+  border: 1.5px dashed var(--accent-dim);
+  border-radius: var(--radius);
+  color: var(--accent-dim);
+  font-size: 13px; font-weight: 600;
+  cursor: pointer; transition: border-color 0.15s, color 0.15s;
+}
+.add-row-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Extra row styling */
+.extra-row {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 12px 12px 4px;
+  display: flex; flex-direction: column; gap: 14px;
+  position: relative;
+  background: color-mix(in srgb, var(--accent) 2%, var(--surface));
+}
+.extra-row-header {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 11px; font-weight: 700; color: var(--accent-dim);
+  text-transform: uppercase; letter-spacing: 0.6px;
+}
+.remove-row-btn {
+  background: none; border: none; color: var(--text-sub);
+  font-size: 16px; cursor: pointer; padding: 0 4px;
+  transition: color 0.15s; line-height: 1;
+}
+.remove-row-btn:hover { color: var(--red); }
+
+/* MOQ multi display */
+.moq-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.moq-chip {
+  font-size: 13px; font-weight: 700; color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-radius: 5px; padding: 2px 8px;
+}
+.moq-sep { color: var(--text-sub); font-size: 13px; }
+
+/* ── Inline item summary (in card header) ───────────────── */
+.extra-row-header {
+  align-items: center;
+}
+.header-summary {
+  display: flex; align-items: center; gap: 6px;
+  flex: 1; margin: 0 8px;
+  font-size: 11.5px;
+}
+.item-summary-chip {
+  display: inline-flex; align-items: center; gap: 3px;
+  color: var(--text-sub); font-weight: 500; white-space: nowrap;
+}
+.item-summary-chip strong {
+  color: var(--accent); font-weight: 700;
+}
+.item-summary-divider {
+  width: 1px; height: 12px;
+  background: var(--border); flex-shrink: 0;
+}
+
+/* ── Inline item notes ──────────────────────────────────── */
+.inline-notes {
+  display: flex; flex-direction: column; gap: 5px;
+  padding: 9px 12px;
+  background: color-mix(in srgb, var(--red) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--red) 25%, var(--border));
+  border-radius: var(--radius);
+}
+.inline-note {
+  font-size: 12px; color: #ffb3b3;
+  padding-left: 14px; position: relative; line-height: 1.5;
+}
+.inline-note::before {
+  content: "✦"; position: absolute; left: 0; top: 1px;
+  color: var(--red); font-size: 9px;
+}
+
+
+/* ── Answer blocks ──────────────────────────────────────── */
+.answer-block { display: flex; flex-direction: column; gap: 8px; }
+.answer-block-label {
+  font-size: 10.5px; font-weight: 700; letter-spacing: 0.8px;
+  text-transform: uppercase; color: var(--text-sub);
+}
+
+/* ── Configuration trail ────────────────────────────────── */
+.config-trail {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 11px 12px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.trail-node {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 9px;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 6px; font-size: 12px; font-weight: 500;
+}
+.trail-badge {
+  font-size: 8.5px; font-weight: 700; letter-spacing: 0.5px;
+  text-transform: uppercase; padding: 2px 5px; border-radius: 3px;
+  white-space: nowrap;
+}
+.trail-badge.instock {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.trail-badge.custom {
+  color: #ffb366;
+  background: rgba(255, 179, 102, 0.14);
+}
+.trail-plus, .trail-arrow {
+  color: var(--text-sub); font-size: 12px; padding: 0 1px;
+}
+.trail-result {
+  display: inline-flex; align-items: center;
+  padding: 5px 10px; border-radius: 6px;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+.trail-result.instock {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.trail-result.custom {
+  color: #ffb366;
+  background: rgba(255, 179, 102, 0.12);
+  border: 1px solid rgba(255, 179, 102, 0.3);
+}
+
+/* ── View details ───────────────────────────────────────── */
+.details-toggle {
+  align-self: flex-start;
+  background: none; border: none; padding: 2px 0;
+  color: var(--text-sub); font-size: 12px; font-weight: 500;
+  cursor: pointer; transition: color 0.15s;
+  font-family: inherit;
+}
+.details-toggle:hover { color: var(--accent); }
+.details-arrow { display: inline-block; transition: transform 0.2s; }
+.details-toggle.open .details-arrow { transform: rotate(90deg); }
+.details-panel {
+  display: flex; flex-direction: column; gap: 7px;
+  padding: 12px 14px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.details-line {
+  display: flex; justify-content: space-between; gap: 12px;
+  font-size: 12px; color: var(--text-sub); line-height: 1.5;
+}
+.details-line strong { color: var(--text); font-weight: 600; }
+.details-section-title {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.6px;
+  text-transform: uppercase; color: var(--text-sub);
+  margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--border);
+}
+.details-panel .details-section-title:first-child {
+  margin-top: 0; padding-top: 0; border-top: none;
+}
+.details-note { font-size: 12px; color: var(--text-sub); line-height: 1.5; }
+
+/* ── HTML-only extras ───────────────────────────────────── */
+html {
+  background: #0f0f0f;
+  min-height: 100%;
+}
+body {
+  padding-bottom: 40px;
+}
+header {
+  position: sticky;
+  top: 0;
+  z-index: 200;
+}
+
+/* Merch Pier — light workspace. Presentation overrides only. */
+:root {
+ --bg:#f7f7f8; --surface:#ffffff; --surface2:#f5f5f6;
+ --border:#e4e4e7; --accent:#dd2c6d; --accent-dim:#aa1c50;
+ --text:#202024; --text-sub:#66666f; --red:#c04f41;
+ --standard:#2b78cb; --expedited:#c04f41;
+ --radius:8px; --radius-lg:12px;
+ --brand-pink:#ffb3df; --brand-soft:#f9f3f5;
+}
+html { background:var(--bg); color-scheme:light; }
+body { max-width:1160px; padding:0 32px 56px; font-size:14px; }
+button,input,select { font-family:inherit; }
+header { position:relative; padding:30px 0 25px; background:transparent; gap:14px; border-bottom:1px solid var(--border); }
+.logo-mark { width:44px; height:44px; border-radius:9px; background:var(--brand-pink); color:#171717; font-size:16px; }
+h1 { font-size:23px; letter-spacing:-.7px; line-height:1.3; }
+.tagline { font-size:12px; margin-top:4px; color:var(--text-sub); }
+main { padding:28px 0 0; display:grid; grid-template-columns:minmax(0,1fr); gap:24px; align-items:start; }
+.input-workspace { display:flex; flex-direction:column; gap:18px; min-width:0; width:100%; max-width:720px; margin:0 auto; }
+main { grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); }
+.extra-row { padding:22px; gap:24px; background:#fff; border:1px solid var(--border); box-shadow:0 2px 4px #18181b03; }
+.extra-row-header { color:var(--text); padding-bottom:16px; border-bottom:1px solid #eeeeef; flex-wrap:wrap; row-gap:10px; }
+.extra-row-label { font-size:12px; letter-spacing:.5px; }
+.header-summary { flex-wrap:wrap; gap:7px; text-transform:none; letter-spacing:0; }
+.item-summary-chip { font-size:11px; }
+.field-group { gap:10px; }
+.field-label { font-size:12px; color:#414149; text-transform:none; letter-spacing:0; flex-wrap:wrap; }
+.step { width:23px; height:23px; border-radius:6px; background:var(--brand-soft); color:#aa1c50; font-size:11px; }
+.multi-hint { font-size:11px; }
+select,.tech-trigger,input[type="date"] { min-height:46px; font-size:13px; padding:12px; border-color:#d9d9df; }
+select { padding-right:32px; }
+select:focus,.tech-trigger:focus-visible,input[type="date"]:focus { outline:3px solid #ffb3df55; border-color:#aa1c50; }
+input[type="date"]::-webkit-calendar-picker-indicator { filter:none; }
+.color-row { gap:8px; flex-wrap:wrap; }
+.color-label { padding:12px 9px; min-height:48px; font-size:12px; line-height:1.45; }
+.color-card input:checked + .color-label { border-color:#ba6d8a; background:var(--brand-soft); color:#aa1c50; }
+.color-card input:focus-visible + .color-label { outline:3px solid #ffb3df80; outline-offset:2px; }
+.color-row.disabled { opacity:.5; }
+.tech-menu { background:#fff; border-color:#d9d9df; box-shadow:0 12px 30px #20202414; max-height:340px; overflow-y:auto; }
+.tech-option { padding:12px; }
+.tech-option:hover { background:#f7f7f8; }
+.tech-option.selected { background:var(--brand-soft); }
+.tech-opt-check::after { border-color:#fff; }
+.tech-tags { gap:7px; }
+.tech-tag { border-color:#eed0e0; background:var(--brand-soft); border-radius:6px; padding:5px 9px; font-size:12px; }
+#embroidery-width-section,.row-emb-section { padding:14px; border-radius:8px; background:#faf8fa; }
+#extra-rows { display:flex; flex-direction:column; gap:18px; }
+#extra-rows:empty { display:none; }
+#date-section { background:#fff; border:1px solid var(--border); border-radius:12px; padding:20px 22px; }
+#calculate-wrap { padding:0; }
+#calculate-btn { min-height:48px; background:#202024; color:#fff; font-size:14px; letter-spacing:0; }
+#calculate-btn:disabled { background:#e8e8eb; color:#72727c; }
+.add-row-btn { width:100%; justify-content:center; min-height:44px; background:#fff; border:1px dashed #ecd5dd; color:#aa1c50; font-size:12px; }
+.add-row-btn:hover { background:var(--brand-soft); }
+#results { gap:22px; padding:24px; background:#fff; border:1px solid var(--border); border-radius:12px; min-width:0; }
+.results-header { padding-bottom:16px; border-bottom:1px solid var(--border); gap:10px; }
+.results-title { font-size:17px; color:var(--text); text-transform:none; letter-spacing:-.3px; }
+.reset-btn { padding:7px 11px; font-size:12px; border-radius:6px; color:#52525b; }
+.answer-block { gap:10px; }
+.answer-block-label { font-size:11px; letter-spacing:.65px; color:#66666f; }
+.result-cards { gap:10px; }
+.result-card { padding:18px 14px; background:#fafafa; gap:7px; border-radius:8px; }
+.result-card::before { height:2px; }
+.result-card-label { font-size:12px; }
+.result-card-date { font-size:20px; line-height:1.35; letter-spacing:-.6px; margin-top:0; font-variant-numeric:tabular-nums; }
+.result-card-weeks { font-size:11px; }
+.result-card.na { opacity:.65; }
+.moq-row { padding:14px; background:var(--brand-soft); border-color:#ecd5dd; }
+.moq-value { font-size:22px; color:#aa1c50; }
+.moq-chip { background:#fff; border-color:#ecd5dd; color:#aa1c50; font-size:16px; padding:3px 10px; }
+.config-trail { padding:12px; gap:8px; background:#fafafa; }
+.trail-node { flex-wrap:wrap; max-width:100%; background:#fff; font-size:11px; }
+.trail-badge.custom,.trail-result.custom { color:#865019; background:#fff5e8; border-color:#ead4b4; }
+.inline-note,#notes-list li { color:#8d2937; font-size:12px; line-height:1.65; }
+.inline-notes { background:#fff5f5; border-color:#f0d6d9; padding:12px; }
+#notes-list { padding:13px; background:#fff5f5; border:1px solid #f0d6d9; border-radius:8px; }
+.details-toggle { font-size:12px; color:#52525b; padding:4px 0; }
+.details-panel { background:#fafafa; }
+.details-line { flex-wrap:wrap; }
+button:focus-visible { outline:3px solid #ffb3df; outline-offset:3px; }
+[hidden] { display:none !important; }
+@media(min-width:961px) { #results { position:sticky; top:24px; } }
+@media(max-width:960px) {
+ main { grid-template-columns:minmax(0,1fr); }
+ #results { width:100%; max-width:720px; margin:0 auto; }
+}
+@media(max-width:540px) {
+ body { padding:0 16px 32px; }
+ header { padding:22px 0 18px; }
+ h1 { font-size:20px; }
+ .tagline { font-size:11px; }
+ main { padding-top:20px; gap:18px; }
+ .extra-row,#results { padding:17px; }
+ .extra-row { gap:20px; }
+ .header-summary { flex-basis:65%; }
+ .color-row { gap:6px; }
+ .color-label { font-size:11px; padding:10px 6px; }
+ .result-card { padding:15px 10px; }
+ .result-card-date { font-size:18px; }
+ #date-section { padding:17px; }
+}
+
+.tech-trigger:disabled { cursor:not-allowed; color:var(--text-sub); background:#fafafa; }
+.tech-trigger:disabled:hover { border-color:#d9d9df; }
+  </style>
+<style id="product-photo-styles">
+.product-gallery{margin-top:4px;padding:14px;background:#fafafa;border:1px solid var(--border);border-radius:10px}
+.product-gallery-heading{font-size:11px;color:var(--text-sub);margin-bottom:12px;line-height:1.5}
+.product-gallery-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.product-photo-card{min-width:0;margin:0;background:white;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.product-photo-open{display:block;width:100%;aspect-ratio:1.3;background:white;border:0;cursor:zoom-in;overflow:hidden;padding:0}
+.product-photo-open img{display:block;width:100%;height:100%;object-fit:contain;transform:scale(1.65);pointer-events:none}
+.product-photo-card figcaption{padding:10px 12px;border-top:1px solid #f0f0f0}
+.product-photo-name{font-size:12px;font-weight:600;line-height:1.5}
+.product-photo-link{display:inline-block;margin-top:4px;font-size:11px;color:var(--accent);text-underline-offset:3px}
+.product-photo-dialog{margin:auto;width:min(680px,calc(100% - 32px));max-height:90vh;padding:20px;border:1px solid var(--border);border-radius:12px;color:var(--text);background:white}
+.product-photo-dialog::backdrop{background:#20202499}
+.product-photo-dialog header{padding:0 0 12px;display:flex;justify-content:space-between;gap:12px}
+.product-photo-dialog h2{font-size:15px}
+.product-photo-dialog img{display:block;max-width:100%;height:65vh;margin:auto;object-fit:contain}
+.product-photo-close{padding:8px 12px;cursor:pointer;background:#f5f5f6;border:1px solid var(--border);border-radius:6px;color:var(--text)}
+</style>
+<style id="product-swatch-styles">
+.product-selected-color{font-size:11px;color:var(--text-sub);line-height:1.5;min-height:17px;margin:4px 0 12px;overflow-wrap:anywhere}
+.product-swatch-group{margin-top:12px}
+.product-swatch-title{font-size:10px;font-weight:600;line-height:1.5;margin-bottom:6px;color:var(--text-sub)}
+.product-swatches{display:flex;flex-wrap:wrap;gap:4px}
+.product-swatch{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;flex-shrink:0;border:2px solid transparent;border-radius:50%;padding:3px;background:transparent;cursor:pointer}
+.product-swatch-dot{display:block;width:22px;height:22px;border-radius:50%;border:1px solid #00000026}
+.product-swatch[aria-pressed="true"]{border-color:var(--accent);background:var(--brand-soft)}
+.product-swatch:hover{background:#eee8eb}
+.product-swatch:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.product-photo-link{margin-top:14px}
+@media(max-width:430px){.product-gallery-grid{grid-template-columns:minmax(0,1fr)}.product-photo-open{aspect-ratio:1.6}.product-swatch{width:36px;height:36px}}
+</style>
+<style id="active-product-styles">
+.product-gallery{padding:16px;background:#faf9fa}
+.product-gallery-grid{align-items:start;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.product-photo-card{border:2px solid #e5e4e8;transition:border-color .15s,box-shadow .15s;position:relative}
+.product-photo-card:hover{border-color:#c695a7;box-shadow:0 2px 10px #aa1c5012}
+.product-photo-card.is-active{border-color:var(--accent);box-shadow:0 0 0 2px #dd2c6d0c}
+.product-style-select{display:flex;flex-direction:column;align-items:stretch;width:100%;padding:10px;border:0;background:white;text-align:left;cursor:pointer;color:var(--text);border-radius:6px}
+.product-style-select:focus-visible{outline:3px solid var(--accent);outline-offset:-4px}
+.product-active-badge{align-self:flex-start;font-size:10px;line-height:1.5;padding:3px 7px;border-radius:5px;color:#6f6c73;background:#f2f2f4;z-index:1}
+.is-active .product-active-badge{color:var(--accent);background:var(--brand-soft);font-weight:600}
+.product-style-image{display:block;overflow:hidden;aspect-ratio:1.35;width:100%;background:white}
+.product-style-image img{display:block;width:100%;height:100%;object-fit:contain;transform:scale(1.65);transition:opacity .15s}
+.product-photo-card:not(.is-active) .product-style-image img{opacity:.62}
+.product-photo-card:not(.is-active):hover .product-style-image img{opacity:1}
+.product-style-name{font-weight:600;font-size:12px;line-height:1.5;margin-top:8px}
+.product-color-panel{margin-top:16px;background:white;padding:18px;border:1px solid #e7d7df;border-radius:8px}
+.product-color-heading{display:flex;align-items:center;gap:8px;font-size:13px}
+.product-required{font-size:10px;line-height:1.4;border-radius:4px;padding:3px 7px;background:#f9f3f5;color:#dd2c6d;font-weight:600}
+.product-required.is-complete{color:#2b78cb;background:#e5edf5}
+.product-editing-style{margin:5px 0 0;font-size:12px;font-weight:600;color:var(--accent)}
+.product-color-panel .product-selected-color{margin:6px 0 0;min-height:18px}
+.product-color-panel .product-swatch-title{font-size:11px}
+.product-color-panel .product-swatch-group{margin-top:16px}
+.product-special-options{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px;padding-top:16px;border-top:1px solid var(--border)}
+.product-special-option{flex:1;min-width:110px;min-height:40px;padding:9px 12px;border:1px solid var(--border);border-radius:6px;background:white;color:var(--text);font-size:12px;cursor:pointer}
+.product-special-option:hover{border-color:#c695a7}
+.product-special-option[aria-pressed=true]{border-color:var(--accent);background:var(--brand-soft);color:var(--accent)}
+.product-preview-actions{display:flex;gap:16px;align-items:center;margin-top:16px}
+.product-preview-actions .product-photo-link{margin:0}
+.product-enlarge{background:none;border:0;padding:4px 0;font-size:11px;text-decoration:underline;text-underline-offset:3px;color:var(--text-sub);cursor:pointer}
+@media(max-width:430px){.product-gallery{padding:10px}.product-gallery-grid{gap:8px}.product-style-select{padding:7px}.product-style-name{font-size:11px}.product-color-panel{padding:13px}}
+</style>
+<style id="design-a-technique">
+.product-technique-area{margin-top:20px;padding-top:20px;border-top:1px solid var(--border)}
+.product-technique-area .field-group{gap:10px}
+.product-technique-area .tech-menu{z-index:210}
+.product-technique-area:has(> [hidden]),.product-technique-area:has(> [style*="display: none"]){display:none}
+</style>
+<style id="design-a-answer-layout">
+#answer-workspace { min-width:0; background:#fff; border:1px solid var(--border); border-radius:12px; overflow-wrap:anywhere; }
+#answer-empty { min-height:240px; padding:24px; }
+#answer-empty h2 { font-size:16px; margin:0 0 16px; }
+#answer-empty p { color:var(--text-sub); font-size:14px; line-height:1.7; max-width:280px; }
+#answer-workspace #results { border:0; background:transparent; position:static; margin:0; max-width:none; }
+#answer-stale { margin:20px 24px 0; padding:12px 14px; border-radius:8px; background:#f9f3f5; color:#aa1c50; font-size:13px; font-weight:600; line-height:1.5; }
+@media(min-width:961px) { #answer-workspace { position:sticky; top:24px; max-height:calc(100dvh - 48px); overflow-y:auto; scrollbar-gutter:stable; } }
+@media(max-width:960px) { #answer-workspace { width:100%; max-width:720px; margin:0 auto; } }
+</style>
+
+<style id="compact-workspace-design">
+:root { --bg:#f5f5f4; --border:#e1e1df; --text:#242522; --text-sub:#6f706c; --brand-soft:#f9f3f5; --accent:#dd2c6d; }
+body { max-width:1344px; padding:0 40px 48px; font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+body>header { padding:22px 0; gap:12px; }
+.logo-mark { width:32px; height:32px; border-radius:6px; font-size:12px; }
+h1 { font-size:18px; letter-spacing:-.5px; }
+.tagline { font-size:12px; margin-top:2px; }
+main { grid-template-columns:minmax(0,1fr) 340px; gap:28px; padding-top:26px; }
+.input-workspace { max-width:none; gap:16px; }
+.extra-row { border:1px solid var(--border); border-radius:8px; box-shadow:none; padding:20px; gap:20px; }
+.extra-row-header { padding-bottom:12px; gap:10px; }
+.extra-row-label { font-size:12px; letter-spacing:.2px; }
+.header-summary { margin-left:auto; gap:6px; }
+.field-label { font-size:12px; font-weight:600; gap:8px; }
+.step { background:transparent; color:#8b8c87; width:auto; height:auto; border-radius:0; font-size:11px; font-weight:500; }
+.field-group { gap:8px; }
+select,.tech-trigger,input[type=date] { min-height:38px; padding:9px 11px; border-radius:5px; font-size:13px; box-shadow:0 1px 2px #00000004; }
+select { padding-right:30px; }
+.multi-hint { font-weight:400; color:#6e6f69; }
+.product-gallery { padding:0; margin-top:8px; border:0; border-radius:0; background:transparent; }
+.product-gallery-heading { margin:0 0 10px; font-size:11px; }
+.product-gallery-grid { gap:16px; align-items:stretch; }
+.product-photo-card { border:1px solid #e5e5e2; border-radius:6px; box-shadow:none; background:#fafaf9; }
+.product-photo-card.is-active { border-color:#ad7391; box-shadow:none; background:#fff; }
+.product-photo-card:hover { border-color:#b8a2ae; box-shadow:none; }
+.product-style-select { padding:10px 12px; background:transparent; border-radius:0; }
+.product-active-badge { font-size:10px; padding:2px 6px; border-radius:3px; background:#eeeeec; }
+.product-style-image { height:146px; aspect-ratio:auto; background:transparent; }
+.product-style-image img { transform:scale(1.0); }
+.product-style-name { margin-top:4px; font-size:12px; }
+.product-photo-card:not(.is-active) .product-style-image img { opacity:.7; }
+.product-color-panel { padding:12px; margin:0; border:0; border-top:1px solid #ededeb; border-radius:0; background:transparent; }
+.product-photo-card:not(.is-active) .product-color-panel { opacity:.58; }
+.product-photo-card:not(.is-active):hover .product-color-panel { opacity:.8; }
+.product-color-heading { font-size:11px; justify-content:space-between; }
+.product-required { font-size:9px; padding:2px 5px; }
+.product-editing-style { display:none; }
+.product-color-panel .product-selected-color { font-size:11px; margin-top:5px; min-height:32px; line-height:1.45; }
+.product-color-panel .product-swatch-group { margin-top:10px; }
+.product-color-panel .product-swatch-title { font-size:10px; margin-bottom:4px; font-weight:500; }
+.product-swatches { gap:3px; }
+.product-swatch { width:27px; height:27px; padding:3px; }
+.product-swatch-dot { width:18px; height:18px; }
+.product-special-options { margin-top:12px; padding-top:10px; gap:6px; }
+.product-special-option { min-width:0; min-height:31px; padding:6px; border-radius:4px; font-size:10px; }
+.product-preview-actions { gap:10px; margin-top:10px; justify-content:space-between; }
+.product-photo-link,.product-enlarge { font-size:10px; }
+.product-technique-area { margin-top:18px; padding-top:16px; }
+.color-label { min-height:36px; padding:8px; font-size:11px; border-radius:5px; }
+.tech-tag { font-size:11px; padding:4px 7px; border-radius:4px; }
+#date-section { padding:16px 20px; border-radius:7px; }
+.add-row-btn { min-height:36px; border:1px solid #dadbd6; background:transparent; color:#565852; border-radius:5px; font-size:12px; }
+#calculate-btn { min-height:40px; border-radius:5px; font-size:13px; }
+#answer-workspace { border:0; border-left:1px solid #ddded9; border-radius:0; background:transparent; padding-left:24px; }
+#answer-empty { padding:4px 0; min-height:180px; }
+#answer-empty h2 { font-size:14px; margin-bottom:18px; }
+#answer-empty p { font-size:12px; line-height:1.7; max-width:240px; }
+#answer-workspace #results { padding:0; gap:22px; }
+.results-title { font-size:14px; letter-spacing:0; }
+.results-header { padding-bottom:12px; }
+.reset-btn { padding:5px 8px; font-size:11px; }
+.answer-block-label { font-size:10px; letter-spacing:.5px; }
+#results .answer-block:has(.result-cards) { order:1; }
+#results .answer-block:has(.moq-row) { order:2; }
+#based-on-block { order:3; }
+#notes-area { order:4; }
+#details-toggle { order:5; }
+#details-panel { order:6; }
+.result-cards { grid-template-columns:1fr; gap:0; }
+.result-card { padding:12px 0 16px; border:0; border-bottom:1px solid var(--border); border-radius:0; background:transparent; }
+.result-card::before { display:none; }
+.result-card-label { color:#55574f; font-size:11px; }
+.result-card-date { font-size:25px; letter-spacing:-.7px; color:#252721; }
+.result-card-weeks { font-size:12px; color:#6e706a; }
+.moq-row { background:transparent; border:0; padding:0; }
+.moq-value { color:#252721; }
+.moq-chip { padding:0; font-size:22px; color:#252721; background:transparent; border:0; }
+.config-trail { padding:0; background:transparent; }
+.trail-node { border-radius:3px; }
+#notes-list { background:#f7f0ed; border:0; border-radius:4px; padding:12px; }
+#notes-list li { font-size:11px; }
+#answer-stale { margin:0 0 16px; padding:10px 12px; border-radius:4px; font-size:11px; }
+@media(max-width:1100px) and (min-width:961px) { body { padding-left:24px; padding-right:24px; } main { grid-template-columns:minmax(0,1fr) 285px; gap:20px; } #answer-workspace { padding-left:18px; } }
+@media(max-width:960px) { main { grid-template-columns:1fr; } .input-workspace,#answer-workspace { max-width:760px; margin:0 auto; width:100%; } #answer-workspace { border-left:0; border-top:1px solid var(--border); padding:24px 0 0; } }
+@media(max-width:540px) { body { padding:0 16px 32px; } .extra-row { padding:14px; } main { padding-top:18px; } .product-gallery-grid { gap:8px; } .product-style-select,.product-color-panel { padding:9px; } .product-style-image { height:120px; } .product-preview-actions { flex-wrap:wrap; } .header-summary { margin-left:0; } }
+@media(max-width:380px) { .product-gallery-grid { grid-template-columns:1fr; } .product-style-image { height:165px; } }
+</style>
+<style id="mid-blend-three-products">
+@media(min-width:1200px) { .product-gallery-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; } }
+@media(min-width:760px) and (max-width:960px) { .product-gallery-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+</style>
+<style id="content-rules-ui">
+.trail-item-heading { flex-basis:100%; font-size:11px; font-weight:600; margin-top:8px; }
+.delivery-timeline { font-size:11px; margin-top:10px; }
+.delivery-timeline summary { cursor:pointer; color:var(--accent); padding:5px 0; }
+.timeline-stage { display:flex; justify-content:space-between; gap:15px; padding:10px 0; border-bottom:1px solid var(--border); line-height:1.6; }
+.timeline-stage strong { white-space:nowrap; font-weight:600; }
+.delivery-timeline p { color:var(--text-sub); line-height:1.6; }
+.moq-chip { font-size:16px; }
+</style>
+<style id="gallery-simplify-polish">
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.step{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#ececeb;color:#6b6b6c;font-size:11px;font-weight:700;flex-shrink:0;margin:0}
+.product-color-heading .step{margin:0}
+/* Technique: dropdown -> always-visible chip grid */
+.tech-trigger{display:none}
+.tech-dropdown{position:static}
+.tech-menu.tech-menu{display:flex !important;flex-wrap:wrap;gap:8px;position:static;border:0;box-shadow:none;background:transparent;border-radius:0;max-height:none;overflow:visible;padding:0}
+.tech-option{display:inline-flex;align-items:center;gap:0;padding:9px 14px;border-radius:20px;border:1px solid var(--border);background:#fff;margin:0}
+.tech-option:hover{border-color:#c695a7;background:#fff}
+.tech-option.selected{background:var(--accent);border-color:var(--accent)}
+.tech-opt-check{display:none}
+.tech-opt-label{font-size:12px}
+.tech-option.selected .tech-opt-label{color:#fff}
+#tech-tags,.row-tech-tags{display:none}
+.field-caption{margin:0 0 8px;font-size:12px;color:var(--text-sub)}
+.extra-row-header{border-bottom:1px solid #eeeeef;padding-bottom:16px}
+.product-gallery{padding:0;margin-top:10px;border:0;background:transparent}
+.product-gallery-heading{margin:0 0 12px;font-size:12px;color:var(--text-sub)}
+.product-gallery-grid{gap:14px}
+.product-photo-card{display:flex;flex-direction:column;border:1px solid #e5e4e8;border-radius:10px;background:#fff;overflow:visible;transition:border-color .15s,box-shadow .15s}
+.product-photo-card:hover{border-color:#c695a7}
+.product-photo-card.is-active{border-color:var(--accent)}
+.product-style-select{position:relative;padding:16px 16px 0;background:transparent;border-radius:10px 10px 0 0}
+.product-style-select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.product-style-image{height:240px;display:flex;align-items:center;justify-content:center;background:transparent}
+.product-style-image img{width:100%;height:100%;object-fit:contain;transform:none}
+.product-photo-card:not(.is-active) .product-style-image img{opacity:.75}
+.product-photo-card:not(.is-active):hover .product-style-image img{opacity:1}
+.product-style-expand{position:absolute;top:10px;right:10px;width:28px;height:28px;border-radius:7px;border:1px solid var(--border);background:#ffffffee;color:#55555c;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+.product-style-expand svg{width:14px;height:14px}
+.product-style-expand:hover{border-color:#c695a7;color:var(--accent)}
+.product-style-name{display:block;padding:10px 14px 14px;font-size:12px;font-weight:600;color:var(--text);text-decoration:none}
+.product-style-name:hover{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.product-color-panel{margin-top:22px;padding-top:0;border-top:0;background:transparent}
+.product-color-heading{display:flex;align-items:baseline;justify-content:flex-start;gap:8px;font-size:12px;font-weight:600;margin-bottom:14px}
+.product-color-current{color:var(--accent);font-weight:600}
+.product-swatch-group + .product-swatch-group{margin-top:14px}
+.product-swatch-title{font-size:11px;color:var(--text-sub);margin-bottom:6px}
+.product-swatches{gap:6px}
+.product-swatch{width:30px;height:30px}
+.product-swatch[aria-pressed="true"]{border-color:var(--accent);background:var(--brand-soft)}
+.product-special-options{margin-top:18px;padding-top:0;border-top:0;gap:8px}
+.product-special-option{border-radius:8px}
+.product-technique-area{margin-top:22px;padding-top:0;border-top:0}
+@media(max-width:430px){.product-style-image{height:190px}}
+</style>
+</head>
+<body>
+
+  <header>
+    <span class="logo-mark">MA</span>
+    <div>
+      <h1>Merch Assistant</h1>
+      <p class="tagline">Production &amp; delivery information for sales</p>
+    </div>
+  </header>
+
+  <main>
+    <div class="input-workspace">
+
+    <!-- ITEM 1 CARD -->
+    <div class="extra-row" id="primary-card">
+      <div class="extra-row-header">
+        <span class="extra-row-label">Item 1</span>
+        <div id="primary-inline-summary" class="header-summary"></div>
+        <button class="remove-row-btn" id="primary-remove-btn" title="Remove" style="opacity:0.2;cursor:default" disabled>✕</button>
+      </div>
+
+      <!-- STEP 1: Item -->
+      <section class="field-group">
+        <label class="field-label" for="item-select"><span class="step">1</span> Item</label>
+        <div class="select-wrapper">
+          <select id="item-select">
+            <option value="">— Select an item —</option>
+            <optgroup label="Tops">
+              <option value="classic_tee_no_pocket">Classic / Comfort Tee</option>
+              <option value="vintage_wash_tee">Vintage Wash Tee</option>
+              
+              <option value="tank_group">Tank: Classic / High Neck / Square Neck / Thin Strap</option>
+              <option value="off_shoulder_tee">Off Shoulder Tee: Fitted / Oversized (Crop &amp; Full Length)</option>
+              <option value="regular_hoodie_crewneck">Regular Hoodie / Crewneck</option>
+              <option value="mid_blend_hoodie_crewneck">Mid Blend: Crewneck / Hoodie / Zip-up</option>
+              <option value="mock_neck">Mock Neck</option>
+            </optgroup>
+            <optgroup label="Bottoms">
+              <option value="mock_neck_shorts">Mock Neck Matching Shorts / Mid Blend Shorts</option>
+              <option value="regular_mid_blend_sweatpants">Regular / Mid Blend Sweatpants</option>
+              <option value="fold_over_shorts">Fold-Over Shorts</option>
+              <option value="fold_over_sweatpants">Fold-Over Sweatpants</option>
+            </optgroup>
+            <optgroup label="Custom Item">
+              <option value="" disabled>— Set —</option>
+              <option value="custom_set_top_bottom">&nbsp;&nbsp;Top + Bottom</option>
+              <option value="" disabled>— Tops —</option>
+              <option value="custom_tank_tshirt">&nbsp;&nbsp;Tank / T-Shirt</option>
+              <option value="custom_sweatshirt">&nbsp;&nbsp;Sweatshirt</option>
+              <option value="" disabled>— Bottoms —</option>
+              <option value="custom_shorts">&nbsp;&nbsp;Shorts</option>
+              <option value="custom_sweatpants">&nbsp;&nbsp;Sweatpants</option>
+            </optgroup>
+            <optgroup label="Other">
+              <option value="other">Other Items (Not Previously Produced / Rare Requests)</option>
+            </optgroup>
+          </select>
+        </div>
+      </section>
+
+      <!-- STEP 2: Color -->
+      <section class="field-group">
+        <label class="field-label"><span class="step">2</span> Color</label>
+        <div class="color-row" id="color-row">
+          <label class="color-card" id="color-bw">
+            <input type="radio" name="color" value="bw" />
+            <span class="color-label">Black / White</span>
+          </label>
+          <label class="color-card" id="color-common">
+            <input type="radio" name="color" value="common" />
+            <span class="color-label" id="color-common-label">Common In-Stock Color</span>
+          </label>
+          <label class="color-card" id="color-rare">
+            <input type="radio" name="color" value="rare" />
+            <span class="color-label" id="color-rare-label">Other Colors</span>
+          </label>
+        </div>
+        <p class="field-hint" id="color-na-hint" hidden></p>
+      </section>
+
+      <!-- STEP 3: Technique -->
+      <section class="field-group" id="technique-section" hidden>
+        <label class="field-label">
+          <span class="step">3</span> Technique <span class="multi-hint">Select all that apply</span>
+        </label>
+        <div class="tech-dropdown" id="tech-dropdown">
+          <button type="button" class="tech-trigger" id="tech-trigger">
+            <span id="tech-trigger-label">— Select technique(s) —</span>
+            <span class="tech-trigger-arrow">▾</span>
+          </button>
+          <div class="tech-menu" id="tech-menu" hidden></div>
+        </div>
+        <div class="tech-tags" id="tech-tags" hidden></div>
+
+        <!-- Embroidery width sub-question -->
+        <div id="embroidery-width-section" hidden>
+          <p class="sub-question">Is the embroidery width under 10 inches (~one hand width)?</p>
+          <div class="color-row">
+            <label class="color-card">
+              <input type="radio" name="emb_width" value="yes" />
+              <span class="color-label">Yes — under 10 in</span>
+            </label>
+            <label class="color-card">
+              <input type="radio" name="emb_width" value="no" />
+              <span class="color-label">No — over 10 in</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- Inline notes for primary item -->
+      <div id="primary-inline-notes" hidden></div>
+    </div>
+
+    <!-- ADD ROW BUTTON -->
+    <div id="add-row-wrap" hidden>
+      <button type="button" id="add-row-btn" class="add-row-btn">＋ Add Another Item</button>
+    </div>
+
+    <!-- EXTRA ROWS container -->
+    <div id="extra-rows"></div>
+
+    <!-- STEP 4: Payment Date -->
+    <section class="field-group" id="date-section" hidden>
+      <label class="field-label" for="payment-date">
+        <span class="step">4</span> Estimated Payment Date
+      </label>
+      <input type="date" id="payment-date" />
+      <p class="field-hint" id="date-error" hidden></p>
+    </section>
+
+    <!-- Calculate Button -->
+    <div id="calculate-wrap">
+      <button id="calculate-btn" disabled>Get Answer</button>
+    </div>
+
+    </div>
+
+    <!-- Results -->
+    <aside id="answer-workspace" aria-label="Answer">
+      <div id="answer-empty"><h2>Your Answer</h2><p>Complete the options, then click Get Answer.</p></div>
+      <p id="answer-stale" role="status" hidden>Options changed · Update answer</p>
+    <section id="results" hidden>
+      <div class="results-header">
+        <span class="results-title">Your Answer</span>
+        <button id="reset-btn" class="reset-btn">Reset</button>
+      </div>
+
+      <!-- BASED ON — configuration trail -->
+      <div class="answer-block" id="based-on-block">
+        <div class="answer-block-label">Based on</div>
+        <div class="config-trail" id="config-trail"></div>
+      </div>
+
+      <!-- DELIVERY -->
+      <div class="answer-block">
+        <div class="answer-block-label">Delivery</div>
+        <div class="result-cards">
+          <div class="result-card standard">
+            <div class="result-card-head">
+              <span class="result-card-label">Standard</span>
+              <span class="result-card-weeks" id="standard-weeks"></span>
+            </div>
+            <div class="result-card-date" id="standard-date">—</div>
+          </div>
+          <div class="result-card expedited" id="expedited-card">
+            <div class="result-card-head">
+              <span class="result-card-label">Rush</span>
+              <span class="result-card-weeks" id="expedited-weeks"></span>
+            </div>
+            <div class="result-card-date" id="expedited-date">—</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MOQ -->
+      <div class="answer-block">
+        <div class="answer-block-label">MOQ</div>
+        <div class="moq-row" id="moq-row">
+          <span class="moq-value" id="moq-value">—</span>
+        </div>
+      </div>
+
+      <!-- IMPORTANT NOTES -->
+      <div class="answer-block" id="notes-area" hidden>
+        <div class="answer-block-label">Important Notes</div>
+        <ul id="notes-list"></ul>
+      </div>
+
+      <!-- VIEW DETAILS — progressive disclosure -->
+      <button type="button" class="details-toggle" id="details-toggle">
+        View details <span class="details-arrow">→</span>
+      </button>
+      <div class="details-panel" id="details-panel" hidden></div>
+    </section>
+    </aside>
+
+  <p class="data-stamp">Color data as of 12.3.2026</p>
+</main>
+
+  <script>
+// ─────────────────────────────────────────────────────────────
+//  DELIVERY CALCULATOR  —  Data & Business Rules  v5.0
+//  Priority: Instruction overrides Google Sheet when conflicting
+// ─────────────────────────────────────────────────────────────
+
+// ── MOQ constants ─────────────────────────────────────────────
+const MOQ_SMALL   = 30;   // small items floor
+const MOQ_LARGE   = 20;   // large items floor
+const MOQ_EMB_MIN = 30;   // Embroidery & Embroidery Patch floor
+
+// ── Techniques for In-Stock / Outsource ──────────────────────
+// Multi-select: when multiple chosen, use the longest standard/expedited weeks.
+// noExpedited: expedited not available for this technique.
+// moqMin: MOQ floor for this technique.
+// moqOverride: fixed MOQ regardless of item size.
+// sameTechAs: borrow turnaround from another technique id.
+// hasWidthQuestion: show width sub-question after selection.
+// turnaroundOverride: override lookup table for this technique.
+//
+// NOTE on Stitching: "Stitching (Hood, Cuff, Pocket)" is a modifier technique,
+// NOT a standalone — it can be combined with Print etc. When combined with
+// Normal Print, the weeks come from the combined Print+Stitching row in the sheet.
+// It has no standalone turnaround; if selected alone it falls back to print+pocket weeks.
+
+const TECHNIQUES_STOCK = [
+  {
+    id: "normal_print",
+    label: "Normal Print (Excl. Puff Print)",
+    sortOrder: 1,
+  },
+  {
+    id: "stitching",
+    label: "Stitching (Hood, Cuff, Pocket)",
+    sortOrder: 2,
+    // Standalone or combined with print → use print+stitching turnaround
+    sameTechAs: "stitching_hood_cuff",
+  },
+  {
+    id: "puff_print",
+    label: "Puff Print",
+    sortOrder: 3,
+    sameTechAs: "rhinestone",
+  },
+  {
+    id: "rhinestone",
+    label: "Rhinestone",
+    sortOrder: 4,
+  },
+  {
+    id: "embroidery",
+    label: "Embroidery",
+    sortOrder: 5,
+    moqMin: MOQ_EMB_MIN,
+    noExpedited: true,
+    hasWidthQuestion: true,
+  },
+  {
+    id: "embroidery_patch",
+    label: "Embroidery Patch",
+    sortOrder: 6,
+    moqMin: MOQ_EMB_MIN,
+    turnaroundOverride: { standard: 5, expedited: 4.5 },
+  },
+  {
+    id: "hand_sewn_beadwork",
+    label: "Hand-sewn Beadwork",
+    sortOrder: 7,
+    moqOverride: 30,
+    customTech: true,  // complexity, not lookup location
+  },
+  {
+    id: "sequin_embroidery",
+    label: "Sequin Embroidery",
+    sortOrder: 8,
+    forceCustom: true,  // always routes to custom regardless of item group
+  },
+  {
+    id: "frayed_patch_stock",
+    label: "Frayed Embroidery Patch",
+    sortOrder: 9,
+    forceCustom: true,
+    moqOverride: 70,
+  },
+  // Special techniques — shown only for specific items, sorted first
+  {
+    id: "lined_fold_over",
+    label: "Lined Fold-Over Part (Solid Color / Stripe)",
+    sortOrder: 0,
+    specialFor: ["fold_over_shorts", "fold_over_sweatpants", "custom_shorts", "custom_sweatpants", "regular_mid_blend_sweatpants"],
+    // Refs fold-over pattern / sweatpants row in sheet
+    turnaroundId: "lined_fold_over",
+  },
+  {
+    id: "lined_hood",
+    label: "Lined Hood",
+    sortOrder: 0,
+    specialFor: ["regular_hoodie_crewneck", "mid_blend_hoodie_crewneck", "custom_sweatshirt"],
+    // Refs lined-hood hoodie row in sheet: MOQ 70
+    turnaroundId: "lined_hood",
+    moqOverride: 70,
+  },
+];
+
+const TECHNIQUES_CUSTOM = [
+  {
+    id: "most_technique",
+    label: "Most Technique (Print, Embroidery Patch, Sequin Embroidery, Beads, etc.)",
+  },
+  {
+    id: "frayed_patch",
+    label: "Frayed Embroidery Patch",
+    noExpedited: true,
+    moqOverride: 70,
+  },
+];
+
+// ── Turnaround lookup ─────────────────────────────────────────
+// Keys: group_techniqueId
+// "normal_print_stitching" = combined print+stitching row in sheet
+const TURNAROUND = {
+  // In-Stock
+  instock_normal_print:          { standard: 4,   expedited: 3   },
+  instock_stitching_hood_cuff:{ standard: 4,   expedited: 3.5 }, // print + stitching
+  instock_stitching:             { standard: 4,   expedited: 3.5 }, // stitching alone = same
+  instock_puff_print:            { standard: 4,   expedited: 3.5 },
+  instock_rhinestone:            { standard: 4,   expedited: 3.5 },
+  instock_embroidery:            { standard: 4,   expedited: null },
+  instock_embroidery_patch:      { standard: 5,   expedited: 4.5 }, // instruction override
+  instock_hand_sewn_beadwork:    { standard: 5,   expedited: 4.5 },
+
+  // Outsource factories
+  outsource_normal_print:          { standard: 4,   expedited: 3.5 },
+  outsource_stitching_hood_cuff:{ standard: 4,   expedited: 3.5 },
+  outsource_stitching:             { standard: 4,   expedited: 3.5 },
+  outsource_puff_print:            { standard: 4,   expedited: 3.5 },
+  outsource_rhinestone:            { standard: 4,   expedited: null },
+  // regular_mid_blend_sweatpants — same factory/turnaround as outsource hoodie
+  // (uses outsource_* keys since group="outsource")
+  outsource_embroidery:            { standard: 4,   expedited: null },
+  outsource_embroidery_patch:      { standard: 5,   expedited: 4.5 }, // instruction override
+  outsource_hand_sewn_beadwork:    { standard: 5,   expedited: 4.5 },
+
+  // Custom
+  custom_most_technique: { standard: 5, expedited: 4.5 },
+  // Fold-Over items as outsource — use same turnaround as outsource print
+  // (special Lined Fold-Over Part uses its own lined_fold_over key)
+  outsource_fold_over_shorts:    { standard: 4, expedited: 3.5 },
+  outsource_fold_over_sweatpants:{ standard: 4, expedited: 3.5 },
+  // Lined Fold-Over Part → fold-over pattern shorts, MOQ 100, 5w/4.5w
+  lined_fold_over: { standard: 5, expedited: 4.5 },
+  // Lined Hood → lined-hood hoodie, MOQ 70, 5w/4.5w
+  lined_hood:      { standard: 5, expedited: 4.5 },
+  custom_frayed_patch:   { standard: 6, expedited: null },
+};
+
+// ── Items ─────────────────────────────────────────────────────
+// hasPocket: special item — when ONLY print/stitching selected,
+//   use instock_normal_print_stitching turnaround
+const ITEMS = [
+
+  // ── In-Stock ───────────────────────────────────────────────
+  {
+    id: "classic_tee_no_pocket",
+    label: "Classic / Comfort Tee",
+    uiGroup: "In-Stock",
+    group: "instock",
+    isAutumn: false,
+    moqSize: "small",
+    colorRestricted: false,
+    customMoq: 60,
+  },
+  {
+    id: "vintage_wash_tee",
+    label: "Vintage Wash Tee",
+    uiGroup: "In-Stock",
+    group: "instock",
+    isAutumn: false,
+    moqSize: "small",
+    hasPocket: true,   // turnaround floor follows Tee + Pocket (doc rule)
+    colorRestricted: false,
+    customMoq: 60,
+  },
+  {
+    id: "regular_hoodie_crewneck",
+    label: "Regular Hoodie / Crewneck",
+    uiGroup: "In-Stock",
+    group: "instock",
+    isAutumn: true,
+    moqSize: "large",
+    colorRestricted: false,
+    customMoq: 60,
+    moqSheetLined: 70,  // Lined Hood → refs lined-hood hoodie = MOQ 70
+  },
+
+  // ── Outsource (shown under In-Stock group in UI) ───────────
+  {
+    id: "mid_blend_hoodie_crewneck",
+    label: "Mid Blend: Crewneck / Hoodie / Zip-up",
+    uiGroup: "In-Stock",
+    group: "outsource",
+    isAutumn: true,
+    moqSize: "large",
+    colorRestricted: false,
+    customMoq: 60, // → Custom Sweatshirt
+  },
+  {
+    id: "regular_mid_blend_sweatpants",
+    label: "Regular / Mid Blend Sweatpants",
+    uiGroup: "In-Stock",
+    group: "outsource",
+    isAutumn: true,
+    moqSize: "large",
+    colorRestricted: false,
+    customMoq: 60,
+    moqSheetLined: 70,  // Lined Fold-Over Part → refs fold-over sweatpants = MOQ 70
+  },
+  {
+    id: "tank_group",
+    label: "Tank: Classic / High Neck / Square Neck / Thin Strap",
+    uiGroup: "In-Stock",
+    group: "outsource",
+    isAutumn: false,
+    moqSize: "small",
+    // Colour comes from the gallery: non-BW lands in "Other colors" and the
+    // website's Custom marker decides whether it is a custom item.
+    colorRestricted: false,
+    commonBWOnly: true,
+    customMoq: 60, // → Custom Tank/Strap Tank/T-Shirt
+  },
+  {
+    id: "off_shoulder_tee",
+    label: "Off Shoulder Tee: Fitted / Oversized (Crop & Full Length)",
+    uiGroup: "In-Stock",
+    group: "outsource",
+    isAutumn: false,
+    moqSize: "small",
+    colorRestricted: false,
+    commonBWOnly: true,
+    customMoq: 60, // → Custom T-Shirt
+  },
+  {
+    id: "mock_neck",
+    label: "Mock Neck",
+    uiGroup: "In-Stock",
+    group: "outsource",
+    isAutumn: false,
+    moqSize: "large",
+    colorRestricted: false,
+    commonBWOnly: true,
+    customMoq: 60, // → Custom Sweatshirt
+  },
+  {
+    id: "mock_neck_shorts",
+    label: "Mock Neck Matching Shorts / Mid Blend Shorts",
+    uiGroup: "In-Stock",
+    group: "outsource",
+    isAutumn: false,
+    moqSize: "large",
+    colorRestricted: false,
+    commonBWOnly: true,
+    customMoq: 80, // → Custom Shorts (thin) MOQ=80
+  },
+
+  // ── Fold-Over Bottoms (from sheet custom section) ───────────
+  {
+    id: "fold_over_shorts",
+    label: "Fold-Over Shorts",
+    uiGroup: "Bottoms",
+    group: "outsource",       // UI: shows standard color + technique options
+    isAutumn: false,
+    colorRestricted: false,
+    useCustomTurnaround: true, // Calculation: refs custom-area - fold-over shorts (5w/4.5w)
+    moqSheet: 80,             // MOQ: fold-over shorts (single/contrast) max = 80
+    moqSheetLined: 100,       // MOQ: fold-over pattern = 100 (Lined Fold-Over Part)
+    customMoq: 80,
+  },
+  {
+    id: "fold_over_sweatpants",
+    label: "Fold-Over Sweatpants",
+    uiGroup: "Bottoms",
+    group: "outsource",       // UI: shows standard color + technique options
+    isAutumn: true,
+    colorRestricted: false,
+    useCustomTurnaround: true, // Calculation: refs custom-area sweatpants (5w/4.5w)
+    moqSheet: 70,             // MOQ: custom sweatpants max = 70
+    moqSheetLined: 70,        // MOQ: fold-over sweatpants = 70
+    customMoq: 70,
+  },
+
+  // ── Custom Products ─────────────────────────────────────────
+  {
+    id: "custom_set_top_bottom",
+    label: "Set — Top + Bottom",
+    uiGroup: "Custom",
+    uiSubgroup: "Set",
+    group: "custom",
+    isAutumn: false,
+    moqSheet: 50,
+    moqDisplay: "per piece",  // shown as "50 per piece" normally
+  },
+  {
+    id: "custom_tank_tshirt",
+    label: "Tank / Strap Tank / T-Shirt",
+    uiGroup: "Custom",
+    uiSubgroup: "Tops",
+    group: "custom",
+    isAutumn: false,
+    moqSheet: 60,
+  },
+  {
+    id: "custom_sweatshirt",
+    label: "Sweatshirt",
+    uiGroup: "Custom",
+    uiSubgroup: "Tops",
+    group: "custom",
+    isAutumn: true,
+    moqSheet: 60,
+    moqSheetLined: 70,  // Lined Hood → refs lined-hood hoodie = MOQ 70
+  },
+
+  {
+    id: "custom_shorts",
+    label: "Shorts / Fold-Over Shorts",
+    uiGroup: "Custom",
+    uiSubgroup: "Bottoms",
+    group: "custom",
+    isAutumn: false,
+    moqSheet: 80,
+    moqSheetLined: 100,  // Lined Fold-Over → fold-over pattern shorts = MOQ 100
+  },
+  {
+    id: "custom_sweatpants",
+    label: "Sweatpants / Fold-Over Sweatpants",
+    uiGroup: "Custom",
+    uiSubgroup: "Bottoms",
+    group: "custom",
+    isAutumn: true,
+    moqSheet: 70,
+    moqSheetLined: 70,   // Lined Fold-Over → fold-over sweatpants = MOQ 70
+  },
+
+
+  // ── Other ──────────────────────────────────────────────────
+  {
+    id: "other",
+    label: "Other Items (Not Previously Produced / Rare Requests)",
+    uiGroup: "Other",
+    group: "other",
+  },
+];
+
+// ── Color option sets ─────────────────────────────────────────
+const COLOR_OPTIONS_DEFAULT = [
+  { id: "bw",     label: "Black / White" },
+  { id: "common", label: "Common In-Stock Colors" },
+  { id: "rare",   label: "Other Colors" },
+  { id: "stripe", label: "Striped" },
+];
+
+const COLOR_OPTIONS_MOCK_NECK = [
+  { id: "bw",     label: "Black / White" },
+  { id: "common", label: "Common In-Stock Colors" },
+  { id: "rare",   label: "Other Colors (Beige, Brown…)" },
+  { id: "stripe", label: "Striped" },
+];
+
+// Custom Item color: only Solid Color and Stripe
+const COLOR_OPTIONS_CUSTOM = [
+  { id: "solid",  label: "Solid Color" },
+  { id: "stripe", label: "Striped" },
+];
+
+// ── Seasonal warning months ───────────────────────────────────
+const AUTUMN_WARNING_MONTHS = [4, 5, 6, 7, 8];
+
+// ── Force-custom defaults ────────────────────────────────────
+const FORCE_CUSTOM        = { standard: 5, expedited: 4.5, moq: 60 };
+// Mock Neck rare/Beige/Brown → custom, MOQ = custom shorts = 80
+const FORCE_CUSTOM_MOCK   = { standard: 5, expedited: 4.5, moq: 80 };
+// Frayed Embroidery Patch → always 6w standard, no expedited, MOQ 70
+const FORCE_CUSTOM_FRAYED = { standard: 6, expedited: null, moq: 70 };
+// Stripe → force custom, MOQ minimum 60
+const STRIPE_MOQ_MIN = 60;
+
+// ─────────────────────────────────────────────────────────────
+//  DELIVERY CALCULATOR  —  UI Logic  v5.0
+// ─────────────────────────────────────────────────────────────
+
+// ── State ────────────────────────────────────────────────────
+const state = {
+  itemId:       null,
+  color:        null,      // "bw" | "common" | "rare" | null
+  techniqueIds: new Set(),  // multi-select
+  embWidth:     null,       // "yes" | "no" | null
+  paymentDate:  null,
+};
+
+// ── DOM refs ─────────────────────────────────────────────────
+const $itemSelect      = document.getElementById("item-select");
+const $colorRow        = document.getElementById("color-row");
+const $colorNaHint     = document.getElementById("color-na-hint");
+const $colorCommonLbl  = document.getElementById("color-common-label");
+const $colorRareLbl    = document.getElementById("color-rare-label");
+const $techniqueSection= document.getElementById("technique-section");
+const $techDropdown    = document.getElementById("tech-dropdown");
+const $techTrigger     = document.getElementById("tech-trigger");
+const $techTriggerLbl  = document.getElementById("tech-trigger-label");
+const $techMenu        = document.getElementById("tech-menu");
+const $techTags        = document.getElementById("tech-tags");
+const $embSection      = document.getElementById("embroidery-width-section");
+const $dateSection     = document.getElementById("date-section");
+const $paymentDate     = document.getElementById("payment-date");
+const $dateError       = document.getElementById("date-error");
+const $calcBtn         = document.getElementById("calculate-btn");
+const $results         = document.getElementById("results");
+const $resetBtn        = document.getElementById("reset-btn");
+const $standardDate    = document.getElementById("standard-date");
+const $standardWeeks   = document.getElementById("standard-weeks");
+const $expeditedCard   = document.getElementById("expedited-card");
+const $expeditedDate   = document.getElementById("expedited-date");
+const $expeditedWeeks  = document.getElementById("expedited-weeks");
+const $moqRow          = document.getElementById("moq-row");
+const $moqValue        = document.getElementById("moq-value");
+const $notesArea       = document.getElementById("notes-area");
+const $notesList       = document.getElementById("notes-list");
+
+// ── Data helpers ─────────────────────────────────────────────
+function getItem(id) { return ITEMS.find(i => i.id === id) || null; }
+
+function getTech(id) {
+  return TECHNIQUES_STOCK.find(t => t.id === id)
+      || TECHNIQUES_CUSTOM.find(t => t.id === id)
+      || null;
+}
+
+function getTurnaround(group, techId) {
+  const tech = getTech(techId);
+  if (tech && tech.turnaroundOverride) return tech.turnaroundOverride;
+  // Special techniques use their own turnaroundId key (not group-prefixed)
+  if (tech && tech.turnaroundId) return TURNAROUND[tech.turnaroundId] || null;
+  const resolvedId = (tech && tech.sameTechAs) ? tech.sameTechAs : techId;
+  return TURNAROUND[`${group}_${resolvedId}`] || null;
+}
+
+// ── Date calc ────────────────────────────────────────────────
+// Step 1: add whole weeks as calendar days; if lands on Sat/Sun → advance to Monday
+// Step 2: add fractional days one by one, skipping Sat & Sun
+function addProductionWeeks(startStr, weeks) {
+  const [y, m, d] = startStr.split("-").map(Number);
+  let cur = new Date(y, m - 1, d, 12, 0, 0);
+
+  const wholeWeeks = Math.floor(weeks);
+  const extraDays  = Math.floor((weeks % 1) * 7);
+
+  // Step 1
+  cur.setDate(cur.getDate() + wholeWeeks * 7);
+  const dw = cur.getDay();
+  if (dw === 6) cur.setDate(cur.getDate() + 2);
+  if (dw === 0) cur.setDate(cur.getDate() + 1);
+
+  // Step 2
+  let rem = extraDays;
+  while (rem > 0) {
+    cur.setDate(cur.getDate() + 1);
+    const d = cur.getDay();
+    if (d !== 0 && d !== 6) rem--;
+  }
+  return cur;
+}
+
+function parseDateLocal(str) {
+  const [y, m, d] = str.split("-").map(Number);
+  return new Date(y, m - 1, d, 12, 0, 0);
+}
+function formatDate(d) {
+  return d.toLocaleDateString("en-US", { weekday:"short", month:"short", day:"numeric", year:"numeric" });
+}
+function getDOW(str)   { return parseDateLocal(str).getDay(); }
+function getMonth(str) { return parseDateLocal(str).getMonth() + 1; }
+
+// ── Show / hide ───────────────────────────────────────────────
+const show = el => { el.hidden = false; };
+const hide = el => { el.hidden = true; };
+
+// ── Readiness ─────────────────────────────────────────────────
+function isReady() {
+  const item = getItem(state.itemId);
+  if (!item || item.group === "other") return false;
+
+  // Custom: no color required
+  const colorOk = !!state.color;  // all items now require color selection
+
+  // At least one technique selected
+  const techOk = state.techniqueIds.size > 0;
+
+  // Embroidery width required if embroidery is selected
+  const embOk = state.techniqueIds.has("embroidery") ? !!state.embWidth : true;
+
+  return !!(state.itemId && colorOk && techOk && embOk && state.paymentDate);
+}
+
+// ── Multi-row state ──────────────────────────────────────────
+const extraRows = [];
+let extraRowCounter = 0;
+
+// Section enable/disable (show always, just disable interaction)
+
+// Init: disable technique and date on load
+hide($techniqueSection);
+hide($dateSection);
+
+const $addRowWrap = document.getElementById("add-row-wrap");
+const $addRowBtn  = document.getElementById("add-row-btn");
+const $extraRowsEl = document.getElementById("extra-rows");
+
+const $primaryInlineNotes   = document.getElementById("primary-inline-notes");
+const $primaryInlineSummary = document.getElementById("primary-inline-summary");
+const $primaryRemoveBtn     = document.getElementById("primary-remove-btn");
+
+function refreshPrimaryInlineNotes() {
+  const notes = rowItemNotes(state);
+  renderInlineNotes($primaryInlineNotes, notes);
+  renderInlineSummary($primaryInlineSummary, state);
+}
+
+function syncPrimaryRemoveBtn() {
+  const hasExtra = extraRows.length > 0;
+  $primaryRemoveBtn.disabled = !hasExtra;
+  $primaryRemoveBtn.style.opacity  = hasExtra ? "1"    : "0.2";
+  $primaryRemoveBtn.style.cursor   = hasExtra ? "pointer" : "default";
+}
+
+// Primary ✕: promote first extra row into primary, shift rest up
+$primaryRemoveBtn.addEventListener("click", () => {
+  if ($primaryRemoveBtn.disabled) return;
+
+  // Take the first extra row's state and promote it to primary
+  const promoted = extraRows.shift();
+  const ps = promoted.rowState;
+
+  // Copy promoted state into primary state
+  state.itemId      = ps.itemId;
+  state.color       = ps.color;
+  state.techniqueIds = new Set(ps.techniqueIds);
+  state.embWidth    = ps.embWidth;
+  state.productSelection = ps.productSelection;
+  state.productName = ps.productName;
+  state.productColorName = ps.productColorName;
+  state.productColorCategory = ps.productColorCategory;
+
+  // Rebuild primary UI from promoted state
+  const itemSel = document.getElementById("item-select");
+  itemSel.value = state.itemId || "";
+
+  // Trigger item change to rebuild technique list etc.
+  const item = getItem(state.itemId);
+  updateColorLabels(item);
+
+  if (!state.itemId || !item) {
+    setColorDisabled(false);
+    hide($techniqueSection);
+    hide($dateSection);
+  } else if (item.group === "custom") {
+    setColorDisabled(true);
+  } else {
+    setColorDisabled(false);
+    // Restore color radio
+    document.querySelectorAll('input[name="color"]').forEach(r => {
+      r.checked = (r.value === state.color);
+    });
+  }
+
+  if (item && item.group !== "other") {
+    // Build fresh technique list from the promoted state
+    const savedTechIds = new Set(state.techniqueIds);
+    buildTechniqueList(item);
+    state.techniqueIds.clear();
+
+    // Mark options as selected directly (no toggleTech to avoid double-toggle)
+    const techMenu = document.getElementById("tech-menu");
+    savedTechIds.forEach(id => {
+      state.techniqueIds.add(id);
+      const optEl = techMenu.querySelector(`[data-id="${id}"]`);
+      if (optEl) optEl.classList.add("selected");
+    });
+
+    // Re-render tags and trigger label
+    updateTriggerLabel();
+    renderTechTags();
+
+    // Embroidery width
+    if (state.techniqueIds.has("embroidery")) {
+      show(document.getElementById("embroidery-width-section"));
+      document.querySelectorAll('input[name="emb_width"]').forEach(r => { r.checked = (r.value === state.embWidth); });
+    }
+    show($techniqueSection);
+    show($dateSection);
+  }
+
+  // Remove the promoted extra row's DOM element
+  const promotedEl = document.getElementById(`extra-row-${promoted.rowId}`);
+  if (promotedEl) promotedEl.remove();
+
+  refreshPrimaryInlineNotes();
+  renumberExtraRows();
+  syncPrimaryRemoveBtn();
+    syncBtn();
+});
+
+function syncAddRowBtn() {
+  const item = getItem(state.itemId);
+  if (!item || item.group !== "other") $addRowWrap.hidden = false;
+  else { $addRowWrap.hidden = true; extraRows.length = 0; $extraRowsEl.innerHTML = ""; }
+  syncPrimaryRemoveBtn();
+}
+
+let lastAnswerSnapshot = null;
+function answerSnapshot() {
+  const row = r => ({itemId:r.itemId, color:r.color, productName:r.productName||null, productColorName:r.productColorName||null, productColorCategory:r.productColorCategory||null, techniqueIds:[...r.techniqueIds].sort(), embWidth:r.embWidth});
+  return JSON.stringify({rows:[state,...extraRows.map(r=>r.rowState)].map(row), paymentDate:state.paymentDate});
+}
+function syncAnswerStatus() {
+  document.getElementById("answer-stale").hidden = lastAnswerSnapshot === null || lastAnswerSnapshot === answerSnapshot();
+}
+function presentAnswer() {
+  lastAnswerSnapshot = answerSnapshot();
+  document.getElementById("answer-empty").hidden = true;
+  show($results);
+  syncAnswerStatus();
+}
+
+function syncBtn() {
+  syncAddRowBtn();
+  const primaryOk = getItem(state.itemId)?.group === "other" || isReady();
+  const extraOk   = extraRows.every(r => isRowReady(r.rowState));
+  $calcBtn.disabled = !(primaryOk && extraOk);
+  // Keep the empty form visible without selecting any business options.
+  if (!state.itemId) {
+    show($techniqueSection);
+    show($dateSection);
+  }
+  $techTrigger.disabled = !state.itemId;
+  syncAnswerStatus();
+}
+
+function isRowReady(rowState) {
+  const item = getItem(rowState.itemId);
+  if (!item || item.group === "other") return false;
+  const colorOk = !!rowState.color;
+  const techOk  = rowState.techniqueIds.size > 0;
+  const embOk   = rowState.techniqueIds.has("embroidery") ? !!rowState.embWidth : true;
+  return !!(colorOk && techOk && embOk);
+}
+
+function computeRow(rowState) {
+  const item = getItem(rowState.itemId);
+  if (!item) return null;
+  let forceCustom = false;
+  const useMockCustom = item.specialColor === "mock_neck" && rowState.color === "rare";
+  let useFrayedCustom = false;
+  if (item.group !== "custom") {
+    for (const id of rowState.techniqueIds) {
+      const t = getTech(id);
+      if (t && t.forceCustom) {
+        forceCustom = true;
+        // Frayed has longest weeks (6w) — wins over sequin (5w)
+        if (id === "frayed_patch_stock") useFrayedCustom = true;
+        // Don't break: check all techniques so frayed always wins if present
+      }
+    }
+  }
+  if (rowState.techniqueIds.has("embroidery") && rowState.embWidth === "no") forceCustom = true;
+  if ((rowState.color === "rare" || rowState.color === "stripe") && item.group !== "custom") forceCustom = true;
+  if (item.colorRestricted && rowState.color !== "bw") forceCustom = true;
+  let stdWeeks, expWeeks, moq;
+  if (forceCustom) {
+    const fc = useFrayedCustom ? FORCE_CUSTOM_FRAYED : FORCE_CUSTOM;
+    stdWeeks = fc.standard;
+    expWeeks = fc.expedited;
+    // Frayed Embroidery Patch: MOQ always 70 per Sheet (overrides customMoq)
+    if (useFrayedCustom) {
+      moq = FORCE_CUSTOM_FRAYED.moq;
+    } else if (useMockCustom) {
+      moq = item.customMoq !== undefined ? item.customMoq : FORCE_CUSTOM_MOCK.moq;
+    } else {
+      moq = item.customMoq !== undefined ? item.customMoq : fc.moq;
+    }
+  } else if (item.group === "custom") {
+    let bestStd = 0, bestExp = null, anyNoExp = false;
+    rowState.techniqueIds.forEach(techId => {
+      const tech = getTech(techId);
+      const ta = TURNAROUND[`custom_${techId}`] || { standard: 5, expedited: 4.5 };
+      if (ta.standard > bestStd) { bestStd = ta.standard; bestExp = ta.expedited; }
+      if (tech && tech.noExpedited) anyNoExp = true;
+    });
+    stdWeeks = bestStd; expWeeks = anyNoExp ? null : bestExp;
+    moq = resolveMultiMoq(item, rowState.techniqueIds);
+    // Stripe color on custom items: MOQ min 60
+    if (rowState.color === "stripe" && moq !== null && !isNaN(Number(moq))) {
+      moq = Math.max(Number(moq), STRIPE_MOQ_MIN);
+    }
+    // Set items display "X per piece"
+    if (item.moqDisplay) moq = (typeof moq === "number" ? moq : Number(moq)) + " " + item.moqDisplay;
+  } else if (item.useCustomTurnaround) {
+    // UI: outsource behavior; Calculation: custom-area weeks + moqSheet
+    stdWeeks = 5;
+    expWeeks = 4.5;
+    const hasLined = rowState.techniqueIds.has("lined_fold_over");
+    for (const id of rowState.techniqueIds) {
+      const t = getTech(id);
+      if (t && t.noExpedited) { expWeeks = null; break; }
+    }
+    // Lined Fold-Over Part → use moqSheetLined if defined
+    if (hasLined && item.moqSheetLined !== undefined) {
+      moq = item.moqSheetLined;
+    } else {
+      moq = item.moqSheet !== undefined ? item.moqSheet : 70;
+    }
+  } else {
+    const ta = resolveMultiTech(rowState.withPocket ? { ...item, hasPocket: true } : item, rowState.techniqueIds);
+    stdWeeks = ta.standard; expWeeks = ta.expedited;
+    moq = resolveMultiMoq(item, rowState.techniqueIds);
+  }
+  if ([...rowState.techniqueIds].some(id => getTech(id)?.noExpedited)) expWeeks = null;
+  if (rowState.color === "stripe" && typeof moq === "number") moq = Math.max(moq, STRIPE_MOQ_MIN);
+  return { stdWeeks, expWeeks, moq };
+}
+
+function rowToggleTech(techId, el, rowState, techMenu, triggerLbl, techTags, embSection) {
+  if (rowState.techniqueIds.has(techId)) { rowState.techniqueIds.delete(techId); el.classList.remove("selected"); }
+  else { rowState.techniqueIds.add(techId); el.classList.add("selected"); }
+  el.setAttribute("aria-checked", el.classList.contains("selected") ? "true" : "false");
+  if (rowState.techniqueIds.has("embroidery")) embSection.hidden = false;
+  else { embSection.hidden = true; rowState.embWidth = null; }
+  const count = rowState.techniqueIds.size;
+  if (count === 0) triggerLbl.textContent = "— Select technique(s) —";
+  else if (count === 1) { const t = getTech([...rowState.techniqueIds][0]); triggerLbl.textContent = t ? t.label : ""; }
+  else triggerLbl.textContent = `${count} techniques selected`;
+  techTags.innerHTML = "";
+  rowState.techniqueIds.forEach(id => {
+    const tech = getTech(id); if (!tech) return;
+    const tag = document.createElement("span"); tag.className = "tech-tag";
+    tag.innerHTML = `${tech.label} <span class="tech-tag-remove" data-id="${id}">✕</span>`;
+    tag.querySelector(".tech-tag-remove").addEventListener("click", () => {
+      const optEl = techMenu.querySelector(`[data-id="${id}"]`);
+      if (optEl) optEl.classList.remove("selected");
+      rowToggleTech(id, optEl || document.createElement("div"), rowState, techMenu, triggerLbl, techTags, embSection);
+    });
+    techTags.appendChild(tag);
+  });
+  techTags.hidden = rowState.techniqueIds.size === 0;
+  syncBtn();
+}
+
+function renumberExtraRows() {
+  // Only renumber labels inside #extra-rows, not the primary card
+  document.querySelectorAll("#extra-rows .extra-row-label").forEach((el, i) => {
+    el.textContent = "Item " + (i + 2);
+  });
+}
+
+$addRowBtn.addEventListener("click", addExtraRow);
+
+function addExtraRow() {
+  const rowId = ++extraRowCounter;
+  const rowState = { itemId: null, color: null, techniqueIds: new Set(), embWidth: null };
+  extraRows.push({ rowId, rowState });
+  const wrap = document.createElement("div");
+  wrap.className = "extra-row"; wrap.id = `extra-row-${rowId}`;
+  wrap.innerHTML = `
+    <div class="extra-row-header">
+      <span class="extra-row-label">Item 2</span>
+      <div class="row-inline-summary header-summary"></div>
+      <button class="remove-row-btn" title="Remove">✕</button>
+    </div>
+    <div class="field-group">
+      <label class="field-label"><span class="step">1</span> Item</label>
+      <div class="select-wrapper">
+        <select class="row-item-select">
+          <option value="">— Select an item —</option>
+          <optgroup label="Tops">
+            <option value="classic_tee_no_pocket">Classic / Comfort Tee</option>
+            <option value="vintage_wash_tee">Vintage Wash Tee</option>
+            
+            <option value="tank_group">Tank: Classic / High Neck / Square Neck / Thin Strap</option>
+            <option value="off_shoulder_tee">Off Shoulder Tee: Fitted / Oversized (Crop &amp; Full Length)</option>
+            <option value="regular_hoodie_crewneck">Regular Hoodie / Crewneck</option>
+            <option value="mid_blend_hoodie_crewneck">Mid Blend: Crewneck / Hoodie / Zip-up</option>
+            <option value="mock_neck">Mock Neck</option>
+          </optgroup>
+          <optgroup label="Bottoms">
+            <option value="mock_neck_shorts">Mock Neck Matching Shorts / Mid Blend Shorts</option>
+            <option value="regular_mid_blend_sweatpants">Regular / Mid Blend Sweatpants</option>
+            <option value="fold_over_shorts">Fold-Over Shorts</option>
+            <option value="fold_over_sweatpants">Fold-Over Sweatpants</option>
+          </optgroup>
+          <optgroup label="Custom Item">
+            <option value="" disabled>— Set —</option>
+            <option value="custom_set_top_bottom">&nbsp;&nbsp;Top + Bottom</option>
+            <option value="" disabled>— Tops —</option>
+            <option value="custom_tank_tshirt">&nbsp;&nbsp;Tank / T-Shirt</option>
+            <option value="custom_sweatshirt">&nbsp;&nbsp;Sweatshirt</option>
+            <option value="" disabled>— Bottoms —</option>
+            <option value="custom_shorts">&nbsp;&nbsp;Shorts</option>
+            <option value="custom_sweatpants">&nbsp;&nbsp;Sweatpants</option>
+          </optgroup>
+          <optgroup label="Other">
+            <option value="other">Other Items (Not Previously Produced / Rare Requests)</option>
+          </optgroup>
+        </select>
+      </div>
+    </div>
+    <div class="field-group">
+      <label class="field-label"><span class="step" style="background:var(--accent-dim)">2</span> Color</label>
+      <div class="color-row row-color-row disabled">
+        <label class="color-card"><input type="radio" name="row-color-${rowId}" value="bw"/><span class="color-label">Black / White</span></label>
+        <label class="color-card"><input type="radio" name="row-color-${rowId}" value="common"/><span class="color-label">Common In-Stock Color</span></label>
+        <label class="color-card"><input type="radio" name="row-color-${rowId}" value="rare"/><span class="color-label row-rare-label">Others (Rare Colors, Pattern, etc.)</span></label>
+      </div>
+    </div>
+    <div class="field-group row-tech-section" style="display:none">
+      <label class="field-label"><span class="step" style="background:var(--accent-dim)">3</span> Technique <span class="multi-hint">Select all that apply</span></label>
+      <div class="tech-dropdown">
+        <button type="button" class="tech-trigger row-tech-trigger">
+          <span class="row-tech-trigger-lbl">— Select technique(s) —</span>
+          <span class="tech-trigger-arrow">▾</span>
+        </button>
+        <div class="tech-menu row-tech-menu" hidden></div>
+      </div>
+      <div class="tech-tags row-tech-tags" hidden></div>
+      <div class="row-emb-section" hidden>
+        <p class="sub-question">Is the embroidery width under 10 inches?</p>
+        <div class="color-row">
+          <label class="color-card"><input type="radio" name="row-emb-${rowId}" value="yes"/><span class="color-label">Yes — under 10 in</span></label>
+          <label class="color-card"><input type="radio" name="row-emb-${rowId}" value="no"/><span class="color-label">No — over 10 in</span></label>
+        </div>
+      </div>
+    </div>
+    <div class="row-inline-notes" hidden></div>`;
+  $extraRowsEl.appendChild(wrap);
+  wrap.querySelector(".remove-row-btn").addEventListener("click", () => {
+    const idx = extraRows.findIndex(r => r.rowId === rowId);
+    if (idx !== -1) extraRows.splice(idx, 1);
+    wrap.remove();
+    renumberExtraRows();
+    syncPrimaryRemoveBtn();
+    syncBtn();
+  });
+  const itemSel     = wrap.querySelector(".row-item-select");
+  const colorRow    = wrap.querySelector(".row-color-row");
+  const techSection = wrap.querySelector(".row-tech-section");
+  const techTrigger = wrap.querySelector(".row-tech-trigger");
+  const techTriggerLbl = wrap.querySelector(".row-tech-trigger-lbl");
+  const techMenu    = wrap.querySelector(".row-tech-menu");
+  const techTags    = wrap.querySelector(".row-tech-tags");
+  const embSection  = wrap.querySelector(".row-emb-section");
+  const rareLbl     = wrap.querySelector(".row-rare-label");
+  itemSel.addEventListener("change", () => {
+    clearProductChoice(rowState);
+    rowState.itemId = itemSel.value || null;
+    rowState.color = null; rowState.techniqueIds.clear(); rowState.embWidth = null;
+    wrap.querySelectorAll(`input[name="row-color-${rowId}"]`).forEach(r => r.checked = false);
+    wrap.querySelectorAll(`input[name="row-emb-${rowId}"]`).forEach(r => r.checked = false);
+    techMenu.innerHTML = ""; techTriggerLbl.textContent = "— Select technique(s) —";
+    techTrigger.classList.remove("open"); techMenu.hidden = true;
+    techTags.hidden = true; techTags.innerHTML = ""; embSection.hidden = true;
+        const item = getItem(rowState.itemId);
+    if (!item || item.group === "other") { colorRow.classList.add("disabled"); techSection.style.display = "none"; renderInlineNotes(inlineNotesEl, []); if(inlineSummaryEl) inlineSummaryEl.innerHTML=""; syncBtn(); return; }
+    rareLbl.textContent = item.specialColor === "mock_neck" ? "Other Colors (Beige, Brown…)" : "Other Colors";
+    if (item.group === "custom") {
+      // Rebuild color row as Solid Color / Stripe
+      colorRow.innerHTML = "";
+      COLOR_OPTIONS_CUSTOM.forEach(opt => {
+        const lbl = document.createElement("label");
+        lbl.className = "color-card";
+        lbl.innerHTML = `<input type="radio" name="row-color-${rowId}" value="${opt.id}" /><span class="color-label">${opt.label}</span>`;
+        lbl.querySelector("input").addEventListener("change", () => { rowState.color = opt.id; syncAnswerStatus(); refreshRowInlineNotes(); syncBtn(); });
+        colorRow.appendChild(lbl);
+      });
+      colorRow.classList.remove("disabled");
+    } else {
+      // Rebuild default or mock-neck color options
+      const opts = item.specialColor === "mock_neck" ? COLOR_OPTIONS_MOCK_NECK : COLOR_OPTIONS_DEFAULT;
+      colorRow.innerHTML = "";
+      opts.forEach(opt => {
+        const lbl = document.createElement("label");
+        lbl.className = "color-card";
+        lbl.innerHTML = `<input type="radio" name="row-color-${rowId}" value="${opt.id}" /><span class="color-label">${opt.label}</span>`;
+        lbl.querySelector("input").addEventListener("change", () => { rowState.color = opt.id; syncAnswerStatus(); refreshRowInlineNotes(); syncBtn(); });
+        colorRow.appendChild(lbl);
+      });
+      colorRow.classList.remove("disabled");
+    }
+    const baseList2 = item.group === "custom" ? TECHNIQUES_CUSTOM : TECHNIQUES_STOCK;
+    const regularList2 = baseList2.filter(t => !t.specialFor);
+    const specialTechs2 = TECHNIQUES_STOCK.filter(t => t.specialFor && t.specialFor.indexOf(item.id) !== -1);
+    const list = [...regularList2, ...specialTechs2];
+    list.forEach(tech => {
+      const div = document.createElement("div"); div.className = "tech-option"; div.dataset.id = tech.id;
+      div.setAttribute("role", "checkbox"); div.setAttribute("tabindex", "0"); div.setAttribute("aria-checked", "false");
+      div.innerHTML = `<span class="tech-opt-check"></span><span class="tech-opt-label">${tech.label}</span>`;
+      div.addEventListener("click", e => { e.stopPropagation(); rowToggleTech(tech.id, div, rowState, techMenu, techTriggerLbl, techTags, embSection); refreshRowInlineNotes(); });
+      div.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); rowToggleTech(tech.id, div, rowState, techMenu, techTriggerLbl, techTags, embSection); refreshRowInlineNotes(); } });
+      techMenu.appendChild(div);
+    });
+    techSection.style.display = ""; refreshRowInlineNotes(); syncBtn();
+  });
+  const inlineNotesEl   = wrap.querySelector(".row-inline-notes");
+  const inlineSummaryEl = wrap.querySelector(".row-inline-summary");
+  function refreshRowInlineNotes() {
+    const notes = rowItemNotes(rowState);
+    renderInlineNotes(inlineNotesEl, notes);
+    renderInlineSummary(inlineSummaryEl, rowState);
+  }
+  wrap.querySelectorAll(`input[name="row-color-${rowId}"]`).forEach(r => r.addEventListener("change", () => { rowState.color = r.value; syncAnswerStatus(); refreshRowInlineNotes(); syncBtn(); }));
+  wrap.querySelectorAll(`input[name="row-emb-${rowId}"]`).forEach(r => r.addEventListener("change", () => { rowState.embWidth = r.value; syncAnswerStatus(); refreshRowInlineNotes(); syncBtn(); }));
+  techTrigger.addEventListener("click", e => {
+    e.stopPropagation();
+    if (!techMenu.hidden) { techMenu.hidden = true; techTrigger.classList.remove("open"); }
+    else { techMenu.hidden = false; techTrigger.classList.add("open"); }
+  });
+  renumberExtraRows();
+  syncBtn();
+}
+
+document.addEventListener("click", () => {
+  document.querySelectorAll(".row-tech-menu").forEach(m => m.hidden = true);
+  document.querySelectorAll(".row-tech-trigger").forEach(t => t.classList.remove("open"));
+});
+
+// ── Color section state ───────────────────────────────────────
+function buildColorRow(opts) {
+  $colorRow.innerHTML = "";
+  opts.forEach(opt => {
+    const lbl = document.createElement("label");
+    lbl.className = "color-card";
+    if (opt.hidden) return; // Stripe hidden
+    lbl.innerHTML = `<input type="radio" name="color" value="${opt.id}" /><span class="color-label">${opt.label}</span>`;
+    if (true) {
+      lbl.querySelector("input").addEventListener("change", () => {
+        state.color = opt.id;
+        syncAnswerStatus();
+        refreshPrimaryInlineNotes();
+        syncBtn();
+      });
+    }
+    $colorRow.appendChild(lbl);
+  });
+  document.querySelectorAll('#color-row input[name="color"]').forEach(r => r.checked = false);
+  state.color = null;
+}
+
+function setColorDisabled(disabled) {
+  if (disabled) {
+    $colorRow.classList.add("disabled");
+    // Uncheck any selected color
+    document.querySelectorAll('input[name="color"]').forEach(r => r.checked = false);
+    state.color = null;
+    // no hint needed
+  } else {
+    $colorRow.classList.remove("disabled");
+    hide($colorNaHint);
+  }
+}
+
+function updateColorLabels(item) {
+  if (item && item.specialColor === "mock_neck") {
+    $colorRareLbl.textContent = "Other Colors (Beige, Brown…)";
+  } else {
+    $colorRareLbl.textContent = "Other Colors";
+  }
+  $colorCommonLbl.textContent = "Common In-Stock Color";
+}
+
+// ── Technique dropdown (multi-select) ────────────────────────
+let _currentItem = null;
+
+function buildTechniqueList(item) {
+  _currentItem = item;
+  $techMenu.innerHTML = "";
+  state.techniqueIds.clear();
+  hide($embSection);
+  hide($techTags);
+  $techTriggerLbl.textContent = "— Select technique(s) —";
+  $techTrigger.classList.remove("open");
+  hide($techMenu);
+
+  // Base list by group
+  const baseList = item.group === "custom" ? TECHNIQUES_CUSTOM : TECHNIQUES_STOCK;
+  // Regular techniques = those without specialFor
+  const regularList = baseList.filter(t => !t.specialFor);
+  // Special techniques = only those whose specialFor includes this item
+  const specialTechs = TECHNIQUES_STOCK.filter(t =>
+    t.specialFor && t.specialFor.indexOf(item.id) !== -1
+  );
+  // Special techniques appear LAST
+  const list = [...regularList, ...specialTechs];
+
+  list.forEach(tech => {
+    const div = document.createElement("div");
+    div.className = "tech-option";
+    div.dataset.id = tech.id;
+    div.setAttribute("role", "checkbox");
+    div.setAttribute("tabindex", "0");
+    div.setAttribute("aria-checked", "false");
+    div.innerHTML = `<span class="tech-opt-check"></span><span class="tech-opt-label">${tech.label}</span>`;
+    div.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleTech(tech.id, div);
+    });
+    div.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleTech(tech.id, div);
+      }
+    });
+    $techMenu.appendChild(div);
+  });
+}
+
+// Open/close dropdown
+$techTrigger.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const isOpen = !$techMenu.hidden;
+  if (isOpen) {
+    hide($techMenu);
+    $techTrigger.classList.remove("open");
+  } else {
+    show($techMenu);
+    $techTrigger.classList.add("open");
+  }
+});
+
+// Close on outside click
+document.addEventListener("click", () => {
+  hide($techMenu);
+  $techTrigger.classList.remove("open");
+});
+
+function toggleTech(techId, el) {
+  if (state.techniqueIds.has(techId)) {
+    state.techniqueIds.delete(techId);
+    el.classList.remove("selected");
+  } else {
+    state.techniqueIds.add(techId);
+    el.classList.add("selected");
+  }
+  el.setAttribute("aria-checked", el.classList.contains("selected") ? "true" : "false");
+
+  // Sync embroidery width question
+  if (state.techniqueIds.has("embroidery")) {
+    show($embSection);
+  } else {
+    hide($embSection);
+    state.embWidth = null;
+    document.querySelectorAll('input[name="emb_width"]').forEach(r => r.checked = false);
+  }
+
+  updateTriggerLabel();
+  renderTechTags();
+    refreshPrimaryInlineNotes();
+  syncBtn();
+}
+
+function updateTriggerLabel() {
+  const count = state.techniqueIds.size;
+  if (count === 0) {
+    $techTriggerLbl.textContent = "— Select technique(s) —";
+  } else if (count === 1) {
+    const id = [...state.techniqueIds][0];
+    const tech = getTech(id);
+    $techTriggerLbl.textContent = tech ? tech.label : id;
+  } else {
+    $techTriggerLbl.textContent = `${count} techniques selected`;
+  }
+}
+
+function renderTechTags() {
+  $techTags.innerHTML = "";
+  if (state.techniqueIds.size === 0) { hide($techTags); return; }
+  state.techniqueIds.forEach(id => {
+    const tech = getTech(id);
+    if (!tech) return;
+    const tag = document.createElement("span");
+    tag.className = "tech-tag";
+    tag.innerHTML = `${tech.label} <span class="tech-tag-remove" data-id="${id}">✕</span>`;
+    tag.querySelector(".tech-tag-remove").addEventListener("click", () => {
+      const optEl = $techMenu.querySelector(`[data-id="${id}"]`);
+      if (optEl) optEl.classList.remove("selected");
+      toggleTech(id, optEl || document.createElement("div"));
+    });
+    $techTags.appendChild(tag);
+  });
+  show($techTags);
+}
+
+// ── Event: item ───────────────────────────────────────────────
+$itemSelect.addEventListener("change", () => {
+  syncAnswerStatus();
+  clearProductChoice(state);
+  state.itemId = $itemSelect.value || null;
+  state.color  = null;
+  state.techniqueIds.clear();
+  state.embWidth = null;
+  
+  document.querySelectorAll('input[name="color"]').forEach(r => r.checked = false);
+  document.querySelectorAll('input[name="emb_width"]').forEach(r => r.checked = false);
+
+  const item = getItem(state.itemId);
+  updateColorLabels(item);
+
+  if (!state.itemId) {
+    setColorDisabled(false);
+    hide($techniqueSection);
+    hide($dateSection);
+    syncBtn();
+    return;
+  }
+
+  // Other Items: disable color, technique, date — show note only
+  if (item.group === "other") {
+    setColorDisabled(true);
+    hide($techniqueSection);
+    hide($dateSection);
+    syncBtn();
+    return;
+  }
+
+  // Custom items: show Solid Color / Stripe instead of full color row
+  if (item.group === "custom") {
+    buildColorRow(COLOR_OPTIONS_CUSTOM);
+    setColorDisabled(false);
+  } else {
+    // Rebuild default or mock-neck color options
+    buildColorRow(item.specialColor === "mock_neck" ? COLOR_OPTIONS_MOCK_NECK : COLOR_OPTIONS_DEFAULT);
+    setColorDisabled(false);
+  }
+
+  buildTechniqueList(item);
+  show($techniqueSection);
+  show($dateSection);
+  refreshPrimaryInlineNotes();
+  syncBtn();
+});
+
+// ── Event: color ──────────────────────────────────────────────
+document.querySelectorAll('input[name="color"]').forEach(r => {
+  r.addEventListener("change", () => {
+    state.color = r.value;
+    syncAnswerStatus();
+    refreshPrimaryInlineNotes();
+    syncBtn();
+  });
+});
+
+// ── Event: embroidery width ───────────────────────────────────
+document.querySelectorAll('input[name="emb_width"]').forEach(r => {
+  r.addEventListener("change", () => {
+    state.embWidth = r.value;
+    syncAnswerStatus();
+    refreshPrimaryInlineNotes();
+    syncBtn();
+  });
+});
+
+// ── Event: date ───────────────────────────────────────────────
+$paymentDate.addEventListener("change", () => {
+  hide($dateError);
+  $paymentDate.classList.remove("error");
+  const val = $paymentDate.value;
+  if (!val) { state.paymentDate = null; syncBtn(); return; }
+
+  const dow = getDOW(val);
+  if (dow === 6 || dow === 0) {
+    $paymentDate.value = "";
+    state.paymentDate = null;
+    $paymentDate.classList.add("error");
+    $dateError.textContent = dow === 6
+      ? "Saturdays are not available as payment dates."
+      : "Sundays are not available as payment dates.";
+    show($dateError);
+    syncBtn();
+    return;
+  }
+
+  state.paymentDate = val;
+    syncBtn();
+});
+
+// ── Event: calculate ──────────────────────────────────────────
+$calcBtn.addEventListener("click", () => { if (!$calcBtn.disabled) calculate(); });
+$resetBtn.addEventListener("click", doReset);
+
+function doReset() {
+  clearProductChoice(state);
+  lastAnswerSnapshot = null;
+  hide($results);
+  document.getElementById("answer-empty").hidden = false;
+  extraRows.length = 0;
+  extraRowCounter = 0;
+  $extraRowsEl.innerHTML = "";
+  state.itemId = state.color = state.embWidth = state.paymentDate = null;
+  state.techniqueIds.clear();
+  $itemSelect.value = "";
+  $paymentDate.value = "";
+  $paymentDate.classList.remove("error");
+  hide($dateError);
+  document.querySelectorAll('input[name="color"]').forEach(r => r.checked = false);
+  document.querySelectorAll('input[name="emb_width"]').forEach(r => r.checked = false);
+  setColorDisabled(false);
+  updateColorLabels(null);
+  buildColorRow(COLOR_OPTIONS_DEFAULT);
+  refreshPrimaryInlineNotes();
+  $techMenu.innerHTML = "";
+  $techTriggerLbl.textContent = "— Select technique(s) —";
+  $techTrigger.classList.remove("open");
+  hide($techMenu);
+  hide($techTags);
+  hide($embSection);
+  hide($techniqueSection);
+  hide($dateSection);
+    syncBtn();
+}
+
+// ── Render notes ──────────────────────────────────────────────
+function renderNotes(notes) {
+  $notesList.innerHTML = "";
+  if (notes.length) {
+    notes.forEach(n => {
+      const li = document.createElement("li");
+      li.textContent = n;
+      $notesList.appendChild(li);
+    });
+    show($notesArea);
+  } else {
+    hide($notesArea);
+  }
+}
+
+// ── Other items ───────────────────────────────────────────────
+function showOtherResult() {
+  document.querySelectorAll(".delivery-timeline").forEach(el=>el.remove());
+  $moqValue.textContent = "—";
+  document.getElementById("config-trail").textContent = getItem(state.itemId).label || $itemSelect.selectedOptions[0].textContent;
+  document.getElementById("details-panel").innerHTML = "";
+  document.getElementById("details-panel").hidden = true;
+  document.getElementById("details-toggle").classList.remove("open");
+  $standardDate.textContent = "—"; $standardWeeks.textContent = "";
+  $expeditedDate.textContent = "—"; $expeditedWeeks.textContent = "";
+  $expeditedCard.className = "result-card expedited na";
+  renderNotes(["Please contact Operations directly to discuss this item."]);
+  presentAnswer();
+}
+
+// ── Multi-select: resolve winning turnaround ──────────────────
+// Rule: when multiple techniques selected, use the LONGEST standard weeks.
+// If any selected technique has noExpedited, expedited is null.
+// Special: if item hasPocket and only print/stitching selected,
+//   force use of normal_print_stitching row.
+function resolveMultiTech(item, techIds) {
+  const grp = item.group === "instock" ? "instock" : "outsource";
+  const ids  = [...techIds];
+
+  // Special case: Tee with Pocket — always use print_stitching row for turnaround
+  // (regardless of whether stitching was explicitly selected, the pocket implies it)
+  if (item.hasPocket) {
+    const ta = TURNAROUND[`${grp}_normal_print_stitching`] || { standard: 4, expedited: 3.5 };
+    // But still apply other technique overrides if longer
+    let bestStd = ta.standard, bestExp = ta.expedited;
+    let noExp = false;
+    ids.forEach(id => {
+      const tech = getTech(id);
+      if (!tech) return;
+      const t = getTurnaround(grp, id);
+      if (t) {
+        if (t.standard > bestStd) { bestStd = t.standard; bestExp = t.expedited; }
+      }
+      if (tech.noExpedited) noExp = true;
+    });
+    return { standard: bestStd, expedited: noExp ? null : bestExp };
+  }
+
+  let bestStd = 0, bestExp = 0, noExp = false;
+
+  ids.forEach(id => {
+    const tech = getTech(id);
+    if (!tech) return;
+    const t = getTurnaround(grp, id);
+    if (!t) return;
+    // Standard and expedited are tracked independently — each takes its own max
+    if (t.standard > bestStd) bestStd = t.standard;
+    if (t.expedited !== null && t.expedited !== undefined && t.expedited > bestExp) bestExp = t.expedited;
+    if (tech.noExpedited || t.expedited === null) noExp = true;
+  });
+
+  return { standard: bestStd, expedited: noExp ? null : bestExp };
+}
+
+// ── MOQ: take highest moqMin/moqOverride across selected techniques ──
+function resolveMultiMoq(item, techIds) {
+  if (item.group === "custom") {
+    if (techIds.has("frayed_patch") || techIds.has("frayed_patch_stock")) return 70;
+    // Lined Hood or Lined Fold-Over: use moqSheetLined if defined
+    if ((techIds.has("lined_hood") || techIds.has("lined_fold_over")) && item.moqSheetLined !== undefined) return item.moqSheetLined;
+    return item.moqSheet;
+  }
+
+  const ids = [...techIds];
+  const base = item.moqSize === "small" ? MOQ_SMALL : MOQ_LARGE;
+  let moq = base;
+
+  // Lined Fold-Over Part or Lined Hood: use item.moqSheetLined
+  if ((techIds.has("lined_fold_over") || techIds.has("lined_hood")) && item.moqSheetLined !== undefined) {
+    moq = item.moqSheetLined;
+    ids.filter(id => id !== "lined_fold_over" && id !== "lined_hood").forEach(id => {
+      const tech = getTech(id);
+      if (!tech) return;
+      if (tech.moqOverride !== undefined) moq = Math.max(moq, tech.moqOverride);
+      if (tech.moqMin !== undefined)      moq = Math.max(moq, tech.moqMin);
+    });
+    return moq;
+  }
+
+  ids.forEach(id => {
+    const tech = getTech(id);
+    if (!tech) return;
+    if (tech.moqOverride !== undefined) moq = Math.max(moq, tech.moqOverride);
+    if (tech.moqMin !== undefined)      moq = Math.max(moq, tech.moqMin);
+  });
+  return moq;
+}
+
+// ── Main calculation ──────────────────────────────────────────
+// ── Render inline summary (weeks + MOQ) for a row ───────────
+function renderInlineSummary(containerEl, rowState) {
+  if (!containerEl) return;
+  containerEl.innerHTML = "";
+  containerEl.className = "header-summary";
+
+  // Only show values when Item + Color + Technique are all selected
+  const hasItem  = !!rowState.itemId;
+  const hasColor = !!rowState.color;
+  const hasTech  = rowState.techniqueIds && rowState.techniqueIds.size > 0;
+  const allReady = hasItem && hasColor && hasTech;
+  const result   = allReady ? computeRow(rowState) : null;
+
+  // Helper: make one chip
+  function chip(label, valueHtml) {
+    const s = document.createElement("span");
+    s.className = "item-summary-chip";
+    s.innerHTML = `${label} <strong>${valueHtml}</strong>`;
+    return s;
+  }
+  function divider() {
+    const d = document.createElement("span");
+    d.className = "item-summary-divider";
+    return d;
+  }
+  const dash = `<span style="color:var(--text-sub)">—</span>`;
+
+  // Standard
+  containerEl.appendChild(chip("Standard", result && result.stdWeeks ? `${result.stdWeeks}w` : dash));
+  containerEl.appendChild(divider());
+
+  // Rush
+  if (result) {
+    if (result.expWeeks !== null && result.expWeeks !== undefined) {
+      containerEl.appendChild(chip("Rush", `${result.expWeeks}w`));
+    } else {
+      containerEl.appendChild(chip("Rush", `<span style="color:var(--text-sub);font-size:10px">N/A</span>`));
+    }
+  } else {
+    containerEl.appendChild(chip("Rush", dash));
+  }
+
+  // MOQ
+  if (result && result.moq !== null && result.moq !== undefined) {
+    containerEl.appendChild(divider());
+    containerEl.appendChild(chip("MOQ", String(result.moq)));
+  } else if (!result) {
+    containerEl.appendChild(divider());
+    containerEl.appendChild(chip("MOQ", dash));
+  }
+}
+
+// ── Get item-specific inline notes (shown immediately on selection) ──
+function clearProductChoice(row) {
+  delete row.productSelection; delete row.productName; delete row.productColorName; delete row.productColorCategory;
+}
+function rowItemNotes(row) {
+  const notes = getItemNotes(row.itemId, row.color, row.techniqueIds, row.embWidth);
+  if(row.productColorCategory === 'less') notes.push("Please ask Operations to check if there is enough in-stock inventory for the selected color and order quantity.");
+  return notes;
+}
+function syncProductRow(card,row) {
+  const primary=card.id==='primary-card';
+  const notesEl=primary?$primaryInlineNotes:card.querySelector('.row-inline-notes,[data-product-notes]');
+  if(notesEl) { notesEl.setAttribute('data-product-notes',''); renderInlineNotes(notesEl,rowItemNotes(row)); }
+  renderInlineSummary(primary?$primaryInlineSummary:card.querySelector('.row-inline-summary'),row);
+  syncBtn();
+}
+
+function getItemNotes(itemId, color, techniqueIds, embWidth) {
+  const item = getItem(itemId);
+  if (!item) return [];
+  const notes = [];
+  let forceCustom = false;
+
+  // Force-custom techniques
+  if (item.group !== "custom") {
+    for (const id of techniqueIds) { const t = getTech(id); if (t && t.forceCustom) { forceCustom = true; break; } }
+  }
+  // Embroidery > 10 inch
+  if (techniqueIds.has("embroidery") && embWidth === "no") {
+    notes.push("Embroidery wider than 10 inches — this item will be treated as a custom order.");
+    forceCustom = true;
+  }
+  // Rare color → forceCustom (silent for most items)
+  if (color === "rare" && item.group !== "custom" && !forceCustom) {
+    forceCustom = true;
+    // Only show note for color-restricted items (Tank / Off Shoulder)
+    if (item.colorRestricted) {
+      notes.push("Confirm with Operations whether in-stock options are available — may expedite delivery.");
+    }
+  }
+  // Color-restricted items with non-BW (Common / Stripe also trigger)
+  if (item.colorRestricted && color && color !== "bw" && !forceCustom) {
+    forceCustom = true;
+    notes.push("Confirm with Operations whether in-stock options are available — may expedite delivery.");
+  }
+  // Mock Neck colour rules retired — the website's Custom marker decides.
+  if (false) {
+    notes.push("Please confirm with Operations that stock is sufficient.");
+    notes.push("Note: Beige and Brown are custom items.");
+  }
+  if (false) {
+    notes.push("Note: Beige and Brown are custom items.");
+  }
+  return notes;
+}
+
+function renderInlineNotes(containerEl, notes) {
+  if (!containerEl) return;
+  if (!notes || notes.length === 0) { containerEl.hidden = true; containerEl.innerHTML = ""; return; }
+  containerEl.innerHTML = "";
+  containerEl.className = "inline-notes";
+  notes.forEach(n => {
+    const div = document.createElement("div");
+    div.className = "inline-note";
+    div.textContent = n;
+    containerEl.appendChild(div);
+  });
+  containerEl.hidden = false;
+}
+
+// ── Collect GLOBAL notes only (shown in results Notes section) ───
+// Item-specific notes (color, mock neck, embroidery) are shown inline in each item card.
+// Global notes are those requiring the payment date context.
+function collectRowNotes(rowState, paymentDate) {
+  const item = getItem(rowState.itemId);
+  if (!item) return [];
+  const notes = [];
+  // Autumn/winter seasonal warning — needs payment date
+  if (item.isAutumn && item.group !== "custom" && AUTUMN_WARNING_MONTHS.includes(getMonth(paymentDate))) {
+    notes.push("Seasonal notice: inventory for autumn/winter items may be limited when ordered in April–August. The estimated timeline may be inaccurate — please confirm with Operations.");
+  }
+  return notes;
+}
+
+// ── Configuration status ──────────────────────────────────────
+// In-stock vs Custom is NOT a fixed item property — it depends on the
+// whole configuration (item + color + technique).
+function getConfigStatus(rowState) {
+  const item = getItem(rowState.itemId);
+  if (!item) return null;
+
+  // ── Item + Color node ──
+  let itemCustom = false;
+  let itemReason = null;
+  if (item.group === "custom") {
+    itemCustom = true;
+    itemReason = "Custom product";
+  } else if (item.useCustomTurnaround) {
+    // Shown under Tops/Bottoms for UI convenience, but MOQ + lead time
+    // are always sourced from the custom section.
+    itemCustom = true;
+    itemReason = item.label + " is always made to order";
+  } else if (rowState.color === "rare") {
+    itemCustom = true;
+    itemReason = "Other Colors are made to order";
+  } else if (rowState.color === "stripe") {
+    itemCustom = true;
+    itemReason = "Stripe is made to order";
+  } else if (item.colorRestricted && rowState.color && rowState.color !== "bw") {
+    itemCustom = true;
+    itemReason = "This item is only stocked in Black / White";
+  }
+
+  // ── Technique node ──
+  // A technique is "custom tech" whenever its MOQ / lead time is sourced from
+  // the custom section of the sheet \u2014 either because it forces the whole
+  // configuration custom (forceCustom), or because it points at a custom-area
+  // row via turnaroundId (Lined Hood, Lined Fold-Over Part).
+  let techCustom = false;
+  let techReason = null;
+  const techLabels = [];
+  const techReasons = [];
+  rowState.techniqueIds.forEach(id => {
+    const t = getTech(id);
+    if (!t) return;
+    techLabels.push(t.label);
+    // For Custom Item products the item node already carries CUSTOM, so the
+    // technique is never what makes the configuration custom \u2014 keep it Normal tech.
+    if (item.group === "custom") return;
+    if (t.forceCustom) {
+      techCustom = true;
+      techReason = t.label + " is only produced as a custom order"; techReasons.push(techReason);
+    } else if (t.turnaroundId) {
+      techCustom = true;
+      techReason = t.label + " is produced as a custom order"; techReasons.push(techReason);
+    }
+  });
+  if (rowState.techniqueIds.has("embroidery") && rowState.embWidth === "no") {
+    techCustom = true;
+    techReason = "Embroidery wider than 10 in requires custom production"; techReasons.push(techReason);
+  }
+
+  // ── Color label for display ──
+  const colorLabels = {
+    bw: "Black / White", common: "Common In-Stock",
+    rare: "Other Colors", stripe: "Striped", solid: "Solid Color"
+  };
+
+  return {
+    itemLabel:  rowState.productName || item.label,
+    colorLabel: rowState.productColorName ? rowState.productColorName + (rowState.productColorCategory === "less" ? " · Other Colors" : rowState.productColorCategory === "other-custom" ? " · Other Colors · Custom" : rowState.productColorCategory === "none" ? " · Not on site" : rowState.productColorCategory === "common" ? " · Common In-Stock" : "") : colorLabels[rowState.color] || null,
+    itemCustom, itemReason,
+    techLabels, techCustom, techReason, techReasons,
+    overallCustom: itemCustom || techCustom,
+  };
+}
+
+// ── Render the configuration trail ────────────────────────────
+function renderConfigTrail(rowStates) {
+  const trail = document.getElementById("config-trail");
+  trail.innerHTML = "";
+
+  rowStates.forEach((rs, rowIdx) => {
+    const st = getConfigStatus(rs);
+    if (!st) return;
+
+    if (rowIdx > 0) {
+      const br = document.createElement("div");
+      br.style.cssText = "flex-basis:100%;height:0";
+      trail.appendChild(br);
+    }
+
+    const itemHeading=document.createElement('div');itemHeading.className='trail-item-heading';
+    itemHeading.textContent='Item '+(rowIdx+1)+' · MOQ '+computeRow(rs).moq;
+    trail.appendChild(itemHeading);
+
+    // Item name (bold). When there's no separate color, the item badge
+    // rides along on this same line; otherwise it moves to the color row.
+    const nameRow = document.createElement("div");
+    nameRow.className = "trail-item-name";
+    if (st.colorLabel) {
+      nameRow.textContent = st.itemLabel;
+      trail.appendChild(nameRow);
+      trail.appendChild(makeAttrRow(st.colorLabel, st.itemCustom, "item"));
+    } else {
+      nameRow.classList.add("with-badge");
+      const txt = document.createElement("span");
+      txt.textContent = st.itemLabel;
+      nameRow.appendChild(txt);
+      nameRow.appendChild(makeBadge(st.itemCustom, "item"));
+      trail.appendChild(nameRow);
+    }
+
+    // Technique row
+    if (st.techLabels.length) {
+      trail.appendChild(makeAttrRow(
+        st.techLabels.length === 1 ? st.techLabels[0] : st.techLabels.length + " techniques",
+        st.techCustom, "tech"
+      ));
+    }
+
+    // Result — expandable when custom, so the reason is one click away
+    // right here instead of buried in View details.
+    const resultRow = document.createElement("div");
+    resultRow.className = "trail-result-row";
+    if (st.overallCustom) {
+      const reasons = [];
+      if (st.itemReason) reasons.push(st.itemReason);
+      st.techReasons.forEach(r => { if (!reasons.includes(r)) reasons.push(r); });
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "trail-result-toggle";
+      btn.setAttribute("aria-expanded", "false");
+
+      const badge = document.createElement("span");
+      badge.className = "trail-result custom";
+      badge.textContent = "Custom configuration";
+      btn.appendChild(badge);
+
+      let reasonBox = null;
+      if (reasons.length) {
+        const chevron = document.createElement("span");
+        chevron.className = "trail-result-chevron";
+        btn.appendChild(chevron);
+
+        reasonBox = document.createElement("div");
+        reasonBox.className = "trail-result-reason";
+        reasonBox.hidden = true;
+        reasons.forEach(r => {
+          const line = document.createElement("div");
+          line.textContent = "• " + r;
+          reasonBox.appendChild(line);
+        });
+
+        btn.addEventListener("click", () => {
+          const opening = reasonBox.hidden;
+          reasonBox.hidden = !opening;
+          btn.setAttribute("aria-expanded", String(opening));
+          btn.classList.toggle("open", opening);
+        });
+      } else {
+        btn.classList.add("no-reason");
+      }
+
+      resultRow.appendChild(btn);
+      if (reasonBox) resultRow.appendChild(reasonBox);
+    } else {
+      const res = document.createElement("span");
+      res.className = "trail-result instock";
+      res.textContent = "In-stock configuration";
+      resultRow.appendChild(res);
+    }
+    trail.appendChild(resultRow);
+  });
+
+  // kind: "item" → In-stock / Custom   |   "tech" → Normal tech / Custom tech
+  function makeBadge(isCustom, kind) {
+    const badge = document.createElement("span");
+    badge.className = "trail-badge " + (isCustom ? "custom" : "instock");
+    if (kind === "tech") {
+      badge.textContent = isCustom ? "Custom tech" : "Normal tech";
+    } else {
+      badge.textContent = isCustom ? "Custom" : "In-stock";
+    }
+    return badge;
+  }
+  function makeAttrRow(label, isCustom, kind) {
+    const row = document.createElement("div");
+    row.className = "trail-attr-row";
+    const txt = document.createElement("span");
+    txt.className = "trail-attr-text";
+    txt.textContent = label;
+    row.appendChild(txt);
+    row.appendChild(makeBadge(isCustom, kind));
+    return row;
+  }
+}
+
+// ── Render the details panel (progressive disclosure) ─────────
+// Only shows reasoning relevant to THIS configuration.
+function renderDetails(rowStates, stdWeeks, expWeeks) {
+  const panel = document.getElementById("details-panel");
+  panel.innerHTML = "";
+
+  function line(label, value) {
+    const d = document.createElement("div");
+    d.className = "details-line";
+    d.innerHTML = `<span>${label}</span><strong>${value}</strong>`;
+    panel.appendChild(d);
+  }
+  function title(t) {
+    const d = document.createElement("div");
+    d.className = "details-section-title";
+    d.textContent = t;
+    panel.appendChild(d);
+  }
+  function note(t) {
+    const d = document.createElement("div");
+    d.className = "details-note";
+    d.textContent = t;
+    panel.appendChild(d);
+  }
+
+  // Timeline
+  title("How the date was calculated");
+  line("Payment date", formatDate(parseDateLocal(state.paymentDate)));
+  line("Standard delivery lead time", stdWeeks + " weeks");
+  if (expWeeks !== null && expWeeks !== undefined) {
+    line("Rush lead time", expWeeks + " weeks");
+  } else {
+    line("Rush", "Not offered for this configuration");
+  }
+  note("Whole weeks are added as calendar days; weekend arrivals move to Monday. Fractional days skip weekends.");
+  if (rowStates.length > 1) {
+    note("With multiple items, the longest lead time across all items is used.");
+  }
+
+  // Why custom — only if relevant
+  const reasons = [];
+  rowStates.forEach((rs,i) => {
+    const st = getConfigStatus(rs);
+    if (!st) return;
+    const prefix = "Item " + (i+1) + " · " + st.itemLabel + ": ";
+    if (st.itemReason) reasons.push(prefix + st.itemReason);
+    st.techReasons.forEach(r=>reasons.push(prefix+r));
+  });
+  const uniqueReasons = [...new Set(reasons)];
+  if (uniqueReasons.length) {
+    title("Why this is a custom configuration");
+    uniqueReasons.forEach(r => note("\u2022 " + r));
+  }
+}
+
+function renderDeliveryTimelines(standard,rush) {
+  const maps={standard:{4:[2,2],5:[3,2],6:[4,2]},rush:{3:[2,1],3.5:[2.5,1],4.5:[3,1.5]}};
+  for(const [kind,weeks,selector] of [['standard',standard,'.result-card.standard'],['rush',rush,'#expedited-card']]) {
+    const card=document.querySelector(selector);card.querySelector('.delivery-timeline')?.remove();
+    if(weeks==null)continue;
+    const detail=document.createElement('details');detail.className='delivery-timeline';
+    const summary=document.createElement('summary');summary.textContent='View timeline';detail.appendChild(summary);
+    const steps=maps[kind][weeks];
+    if(steps) {
+      ['Sampling + Customer Confirmation + Bulk Production','Shipping'].forEach((label,i)=>{
+        const line=document.createElement('div');line.className='timeline-stage';
+        const name=document.createElement('span');name.textContent=label;
+        const time=document.createElement('strong');time.textContent=steps[i]+' '+(steps[i]===1?'week':'weeks');
+        line.append(name,time);detail.appendChild(line);
+      });
+    } else {const note=document.createElement('p');note.textContent='A stage-by-stage breakdown is not available for this lead time.';detail.appendChild(note);}
+    card.appendChild(detail);
+  }
+}
+
+function calculate() {
+  const item = getItem(state.itemId);
+  if (!item) return;
+  if (item.group === "other") { showOtherResult(); return; }
+
+  // ── Build notes: primary row + all extra rows ────────────
+  const notes = collectRowNotes(state, state.paymentDate);
+  // Collect notes from extra rows (deduplicate)
+  extraRows.forEach(({ rowState }) => {
+    const rowNotes = collectRowNotes(rowState, state.paymentDate);
+    rowNotes.forEach(n => { if (!notes.includes(n)) notes.push(n); });
+  });
+  // Friday warning (global, based on payment date)
+  if (getDOW(state.paymentDate) === 5) { notes.push("Friday payment: please complete payment before 5 PM EST. Payments received after this time are processed as Monday, which may delay arrival by 3–5 days."); }
+
+  // ── Compute primary row ───────────────────────────────────
+  const primary = computeRow(state);
+  if (!primary) return;
+
+  let maxStd   = primary.stdWeeks;
+  let maxExp   = primary.expWeeks;
+  let anyNoExp = (primary.expWeeks === null);
+  let allMoqs  = [primary.moq];
+
+  // ── Merge extra rows ──────────────────────────────────────
+  extraRows.forEach(({ rowState }) => {
+    const r = computeRow(rowState); if (!r) return;
+    if (r.stdWeeks > maxStd) maxStd = r.stdWeeks;
+    if (r.expWeeks === null) anyNoExp = true;
+    else if (r.expWeeks > (maxExp || 0)) maxExp = r.expWeeks;
+    if (r.moq !== null && r.moq !== undefined) allMoqs.push(r.moq);
+  });
+  if (anyNoExp) maxExp = null;
+
+  // ── Render dates ──────────────────────────────────────────
+  const stdDate = addProductionWeeks(state.paymentDate, maxStd);
+  $standardDate.textContent  = formatDate(stdDate);
+  $standardWeeks.textContent = `${maxStd} weeks`;
+
+  if (maxExp !== null && maxExp !== undefined) {
+    const expDate = addProductionWeeks(state.paymentDate, maxExp);
+    $expeditedDate.textContent  = formatDate(expDate);
+    $expeditedWeeks.textContent = `${maxExp} weeks`;
+    $expeditedCard.className = "result-card expedited";
+  } else {
+    $expeditedDate.textContent  = "Not available";
+    $expeditedWeeks.textContent = "Expedited not offered for this combination";
+    $expeditedCard.className = "result-card expedited na";
+  }
+
+  // ── Render MOQ ────────────────────────────────────────────
+  const uniqueMoqs = allMoqs.filter(m => m !== null && m !== undefined);
+  if (uniqueMoqs.length > 0) {
+    $moqValue.innerHTML = "";
+    uniqueMoqs.forEach((m, i) => {
+      const chip = document.createElement("span"); chip.className = "moq-chip"; chip.textContent = (uniqueMoqs.length > 1 ? "Item " + (i+1) + " · " : "") + String(m);
+      $moqValue.appendChild(chip);
+      if (i < uniqueMoqs.length - 1) { const sep = document.createElement("span"); sep.className = "moq-sep"; sep.textContent = " / "; $moqValue.appendChild(sep); }
+    });
+  } else {
+    $moqValue.textContent = "\u2014";
+  }
+
+  [state,...extraRows.map(r=>r.rowState)].forEach((rs,i)=>{
+    const label=rs.productName || getItem(rs.itemId).label;
+    [...new Set(rowItemNotes(rs))].forEach(n=>notes.push('Item '+(i+1)+' · '+label+': '+n));
+  });
+  renderNotes(notes);
+  renderDeliveryTimelines(maxStd,maxExp);
+
+  // ── Configuration trail + details ────────────────────────
+  const allRowStates = [state, ...extraRows.map(r => r.rowState)];
+  renderConfigTrail(allRowStates);
+  renderDetails(allRowStates, maxStd, maxExp);
+
+  // Collapse details by default on each new answer
+  document.getElementById("details-panel").hidden = true;
+  document.getElementById("details-toggle").classList.remove("open");
+
+  presentAnswer();
+}
+
+// ── Patch doReset to clear extra rows ────────────────────────
+document.getElementById("reset-btn").addEventListener("click", () => {
+  extraRows.length = 0;
+  extraRowCounter  = 0;
+  $extraRowsEl.innerHTML = "";
+  syncBtn();
+});
+
+// ── Close extra row tech menus on outside click ───────────────
+document.addEventListener("click", () => {
+  document.querySelectorAll(".row-tech-menu").forEach(m => { m.hidden = true; });
+  document.querySelectorAll(".row-tech-trigger").forEach(t => t.classList.remove("open"));
+});
+
+// ── View details toggle ───────────────────────────────────────
+document.getElementById("details-toggle").addEventListener("click", () => {
+  const panel  = document.getElementById("details-panel");
+  const toggle = document.getElementById("details-toggle");
+  const isOpen = !panel.hidden;
+  panel.hidden = isOpen;
+  toggle.classList.toggle("open", !isOpen);
+  toggle.firstChild.textContent = isOpen ? "View details " : "Hide details ";
+});
+
+// ── Init ──────────────────────────────────────────────────────
+// Show summary bar with dashes immediately on load
+renderInlineSummary($primaryInlineSummary, state);
+syncBtn();
+
+  </script>
+
+<script id="product-photo-script">
+(() => {
+ const GALLERIES={"mid_blend_hoodie_crewneck": [{"name": "Mid Blend Crewneck", "url": "https://merchpier.com/products/mid-blend-crewneck", "colors": [{"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_white.png?v=1759869983"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_lightgrey.png?v=1759870032"}, {"name": "Ultra Light Grey", "key": "ultra light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_oatash_9ec47005-a48d-4271-9a1d-e9520538f2a3.png?v=1759945063"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_navy.png?v=1759945063"}, {"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_pink.png?v=1759945063"}, {"name": "Cream", "key": "cream", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_cream.png?v=1759945063"}, {"name": "Beige", "key": "beige", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_beige.png?v=1759945063"}, {"name": "Dark Brown", "key": "dark brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_brown.png?v=1759945063", "custom": true}, {"name": "Maroon", "key": "maroon", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_maroon.png?v=1759945063"}, {"name": "Dark Green", "key": "dark green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_green.png?v=1759945063"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_black.png?v=1759945063"}]}, {"name": "Mid Blend Hoodie", "url": "https://merchpier.com/products/mid-blend-fleece-hoodie-set", "colors": [{"name": "Sand", "key": "sand", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/6_e502d17e-e13d-4e5b-9ea8-f6f654a4ce78.png?v=1730410225"}, {"name": "Gray", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MidBlendHoodie_Grey.png?v=1760125696"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MidBlendHoodie_lightgrey.png?v=1760125735"}, {"name": "Brown", "key": "brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/11_0b29dd41-3bdf-4163-9ce4-a61b9371b39e.png?v=1760125735"}, {"name": "Green", "key": "green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MidBlendHoodie_Green.png?v=1760125755"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/1_690d72c8-1f62-4f37-ae81-897e3ca2f216.png?v=1760125755"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/10_08d6fe22-44be-4411-b5c4-ac9928823b51.png?v=1760125755"}, {"name": "Beige", "key": "beige", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/3_d713aa44-b097-4c10-a498-6aa9cf4ee353.png?v=1760125755"}, {"name": "Blue", "key": "blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/4_1c114481-6f23-49f8-ba92-584eb829ba11.png?v=1760125755"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/7_bb6a0559-9837-4e03-87e5-ee3a732440a7.png?v=1760125755"}, {"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/9_73f66f35-90ac-4083-9a07-58bb7be6a2ba.png?v=1760125755"}, {"name": "Butter", "key": "butter", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/butter_e204e62b-92fb-47d9-9ee5-d61628cfc331.png?v=1760125755"}, {"name": "Camouflage", "key": "camouflage", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MidBlendHoodie_camo.png?v=1760125774"}]}, {"name": "Mid Blend Zip-up Hoodie", "url": "https://merchpier.com/products/mid-blend-fleece-zip-up-hoodie", "colors": [{"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/zip-hoodie-navy.png?v=1789941972"}, {"name": "Gray", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/zip-hoodie-heather-grey.png?v=1789941972"}, {"name": "Brown", "key": "brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/zip-hoodie-coffee.png?v=1789941972"}, {"name": "Light Blue", "key": "light blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/zip-hoodie-medium-blue.png?v=1789941972"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/zip-hoodie-white.png?v=1789941971"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/zip-hoodie-black.png?v=1789941972"}]}], "classic_tee_no_pocket": [{"name": "Classic T-Shirt", "url": "https://merchpier.com/products/custom-t-shirt-warm-color", "colors": [{"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_78283710-86fb-44ad-b0ba-1c62413eab6e.png?v=1730317147"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1.png?v=1730316705"}, {"name": "Dark Blue", "key": "dark blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_2.png?v=1730316706"}, {"name": "Sky Blue", "key": "sky blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_3.png?v=1730316707"}, {"name": "Marine Blue", "key": "marine blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_4.png?v=1730316707"}, {"name": "Light Blue", "key": "light blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_5.png?v=1730316706"}, {"name": "Cyan Blue", "key": "cyan blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_6.png?v=1730316706"}, {"name": "Navy Blue", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_7.png?v=1730316706"}, {"name": "Light Green", "key": "light green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_8.png?v=1730316707"}, {"name": "Mint Green", "key": "mint green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_9.png?v=1730316707"}, {"name": "Purple", "key": "purple", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_10.png?v=1730316706"}, {"name": "Light Purple", "key": "light purple", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_11.png?v=1730316707"}, {"name": "Cream", "key": "cream", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_5daf67f8-5afe-437a-9aa5-948f226acf49.png?v=1730319406"}, {"name": "Khaki", "key": "khaki", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_a01ebe08-641f-4e97-ae5f-50d8147693bc.png?v=1730319407"}, {"name": "Dark Khaki", "key": "dark khaki", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_4_9ac022ba-859c-424a-9ff2-0aceee51cb64.png?v=1730319407"}, {"name": "Coco", "key": "coco", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_3_0753bb20-7de3-4353-85ce-6b1c07a068bd.png?v=1730319408"}, {"name": "Brown", "key": "brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_2_abb89133-b74d-4b64-96cf-94e69315abdb.png?v=1730319407"}, {"name": "Olive Green", "key": "olive green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_5_5b17f712-6527-4a58-ba7c-abee342d8b47.png?v=1730319407"}, {"name": "Dark Green", "key": "dark green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_6_9f27b210-1630-446d-b705-6df65ba93946.png?v=1730319407"}, {"name": "Bright Orange", "key": "bright orange", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_7_97df9686-5704-46e2-9a89-63ec05e33af9.png?v=1730319407"}, {"name": "Orange", "key": "orange", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_8_5655b24f-e0de-4dd2-86a2-7c692eaab061.png?v=1730319407"}, {"name": "Bright Yellow", "key": "bright yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_9_c1779dc4-b09f-4aaa-90f5-34141d0b4e87.png?v=1730319407"}, {"name": "Yellow", "key": "yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_10_549ac8f9-3c1d-4cf7-be90-80ead636817d.png?v=1730319407"}, {"name": "Red", "key": "red", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_11_8ed9a0e3-192b-4867-a297-0b1be5efd14c.png?v=1730319406"}, {"name": "Burgendy", "key": "burgendy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_12.png?v=1730319405"}, {"name": "Light Pink", "key": "light pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_13.png?v=1730319406"}, {"name": "Barbie Pink", "key": "barbie pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_14.png?v=1756237334"}, {"name": "Grey", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/classic_grey.png?v=1756237334"}]}, {"name": "Comfort T-shirt", "url": "https://merchpier.com/products/comfort-t-shirt-neutrals", "colors": [{"name": "Gray", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_8f2bfbf8-2874-4a0b-bdff-a6beb61fa828.png?v=1756236669"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_266ba518-0149-4f34-81e1-25090c52c3f6.png?v=1756236669"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_2_32c3b0ff-bb78-4c76-bae7-6c5f3ad7657b.png?v=1756236669"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_3_51236e8d-a9e1-4d3d-98fb-7fc112eb8c3f.png?v=1756236669"}, {"name": "Beige", "key": "beige", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_4_d6f38af5-1916-4c06-94aa-84c98cf5f2b2.png?v=1756236669"}, {"name": "Dark Gray", "key": "dark grey"}, {"name": "Purple", "key": "purple", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_e1faf2b5-713b-44d3-8c50-7e0e85c59347.png?v=1730320392"}, {"name": "Light Green", "key": "light green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_6744dabd-c8b2-4d0c-a4d1-4bc861f8fc6b.png?v=1730320392"}, {"name": "Matcha Green", "key": "matcha green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_2_3af379f4-1020-4a1e-a72e-c3b19ea41123.png?v=1730320392"}, {"name": "Orange", "key": "orange", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_3_c3b97897-c262-4c03-9e1c-12bf6c148de5.png?v=1730320392"}, {"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_4_a6ebf097-00b7-4e21-8657-888883880484.png?v=1730320392"}, {"name": "Yellow", "key": "yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_5_19fa0627-caae-4b56-b0d2-4951f672f816.png?v=1730320392"}, {"name": "Green", "key": "green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_6_2db80f48-b4d1-44cf-ba37-c035588abd4c.png?v=1730320392"}, {"name": "Maroon", "key": "maroon", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_7_81804617-8cdc-4657-9839-0d91ef630573.png?v=1730320392"}, {"name": "Blue", "key": "blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_8_5b7ebc0c-57ba-4001-934d-a7008acb05d7.png?v=1730320392"}, {"name": "Light Blue", "key": "light blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_9_cdb6ed26-8ce3-4804-b39d-105fc382d8c9.png?v=1730320392"}, {"name": "Light Rose Pink", "key": "light rose pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_10_ccff9858-4bf0-4203-9b84-a2be19f184de.png?v=1730320392"}, {"name": "Haze Blue", "key": "haze blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_11_a6b542fc-a437-4d4d-8a72-31fc6c369bd6.png?v=1730320392"}, {"name": "Blizzard Blue", "key": "blizzard blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_12_41911067-c80d-4a74-848a-3b86fa8201bd.png?v=1730320392"}, {"name": "Sand Yellow", "key": "sand yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_13_ebb9d2e4-ebb2-4416-8615-6bf0a959ae5b.png?v=1730320392"}]}], "vintage_wash_tee": [{"name": "Vintage Wash T-Shirt", "url": "https://merchpier.com/products/custom-vintage-wash-t-shirt", "colors": [{"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/2_d062b0b1-44d6-4efb-9c5a-947e503e9056.png?v=1730322215"}, {"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/3_8b27dc5c-75ad-4ef2-926c-ebbf17daeb0d.png?v=1730322215"}, {"name": "Dark Blue", "key": "dark blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/4_5c91ea92-7d95-49d9-aeeb-51699591da58.png?v=1730322216"}, {"name": "Grey", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/5_70e44ba9-b4a7-47f2-ab53-082bd95ba592.png?v=1730322215"}, {"name": "Purple", "key": "purple", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/6_7e3ec9cc-ec11-43f8-8d8b-cfa7a65b3ba5.png?v=1760737477"}, {"name": "Brown", "key": "brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/7_6d838b4a-ec94-4507-b7b7-27b976a1a248.png?v=1760737477"}, {"name": "Green", "key": "green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/8_f46582ba-eff6-4006-82ce-ff399d151f69.png?v=1760737477"}, {"name": "Cream", "key": "cream", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/cream.png?v=1760737477"}]}], "regular_hoodie_crewneck": [{"name": "Fleece Hoodie", "url": "https://merchpier.com/products/custom-fleece-hoodie-winter-plus", "colors": [{"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/2_2e5b71fe-635a-48aa-8222-a9dc6b88f296.png?v=1730323356"}, {"name": "Dark Grey", "key": "dark grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/3_b4236f09-5bca-43e8-9fa1-edd42d923af2.png?v=1730323356"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/4_94073c2c-50ab-43fc-a26a-0a19d390bf65.png?v=1730323356"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/5_2946650e-7204-4727-902e-f3635671e20d.png?v=1730323356"}, {"name": "Cream", "key": "cream", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/6_6157bf63-f888-433a-afe7-cd1e01c4eaa6.png?v=1730323356"}, {"name": "Light Blue", "key": "light blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/7_f1a2857c-a97b-41d4-b1ec-b756a0b159cb.png?v=1730323356"}, {"name": "Navy Blue", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/8_19ad56d1-d7dd-43ed-8338-c067c31033e5.png?v=1730323356"}, {"name": "Royal Blue", "key": "royal blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/8_09a12aaa-0bda-41a5-88de-6623c99b5565.png?v=1760735210"}, {"name": "Light Green", "key": "light green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/10_9286d21a-a47f-4edd-bf0a-95b5491340ec.png?v=1760735210"}, {"name": "Sage Green", "key": "sage green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/11_4530c9f4-a15e-423a-9d3c-46bcccbc593e.png?v=1760735210"}, {"name": "Forest Green", "key": "forest green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/12_37c55d57-38c5-4c77-9ea0-1ad480ca2ac8.png?v=1760735210"}, {"name": "Red", "key": "red", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/13_b383f43d-b8fb-4ba2-b64c-8dfe50f1c925.png?v=1760735210"}, {"name": "Burgundy", "key": "burgundy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/14_93ee83a7-073f-4748-bb35-32668b9220f1.png?v=1760735210"}, {"name": "Rouge Pink", "key": "rouge pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/15_887c5f28-04da-46a1-8ad3-7b4cb0683ab3.png?v=1760735210"}, {"name": "Light Pink", "key": "light pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/16_cc7b3c44-f497-43ae-956b-8805fa442182.png?v=1760735210"}, {"name": "Yellow", "key": "yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/17_3a0d8511-36a4-4995-a48c-ced5468ec967.png?v=1760735210"}, {"name": "Coral", "key": "coral", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/18_d042dcb6-4d27-4628-b201-a15b0233ed25.png?v=1760735210"}, {"name": "Purple", "key": "purple", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/19_39a6e017-f02e-4010-9900-cc515db11558.png?v=1760735210"}]}, {"name": "Fleece Hoodie (no kangaroo pocket)", "url": "https://merchpier.com/products/fleece-hoodie-no-kangaroo-pocket", "colors": [{"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/1_c80b3088-0255-4c9c-b2ec-9f4298c3327d.png?v=1730755198"}, {"name": "Red", "key": "red", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/2_65729b09-7c1c-4850-8aa5-3ceaac320fd7.png?v=1730755198"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/3_15fa5e15-17b3-4244-adc8-94a476295d94.png?v=1730755198"}, {"name": "Blue", "key": "blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/4_2661985d-ff44-4a3a-85e2-7556c506d6ca.png?v=1730755198"}, {"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/5_7bc65819-cb64-47ac-a2de-3cd080aa454d.png?v=1730755198"}, {"name": "Green", "key": "green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/6_c060ccdc-5cfc-4664-8bbc-bea15f34db9e.png?v=1730755198"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/7_a2adee8e-393d-439d-8d8b-90111f9a4a12.png?v=1730755198"}]}, {"name": "Fleece Crewneck", "url": "https://merchpier.com/products/custom-fleece-crewneck-sweatshirt-winter-plus", "colors": [{"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/2_39d16cbd-d1af-4c84-b66f-2534120b306b.png?v=1730325166"}, {"name": "Dark Grey", "key": "dark grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/4_ff22f64f-5f21-40be-85ea-1ce5dfbbd042.png?v=1730325166"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/3_6a04c884-a8e2-436a-af79-fa13cd8c4c8a.png?v=1730325166"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/1_0e5b2764-ead1-4a51-93e9-625b207c23c3.png?v=1730325166"}, {"name": "Cream", "key": "cream", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/5_ee2a3eb3-8466-468a-a32f-c60843c8a5c9.png?v=1730325166"}, {"name": "Light Blue", "key": "light blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/6_55f4ed04-c179-4a9b-958d-e5bb04256630.png?v=1730325166"}, {"name": "Navy Blue", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/7_df48b4b9-72f7-429e-988f-2cd75981c0cc.png?v=1730325166"}, {"name": "Royal Blue", "key": "royal blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/8_ceac7f73-a2c6-42aa-951b-4c5dda8acf50.png?v=1730325166"}, {"name": "Light Green", "key": "light green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/9_130db084-8090-43de-a437-d094a7ff03f3.png?v=1730325166"}, {"name": "Sage Green", "key": "sage green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/10_d2760317-e439-46ae-9a95-b9655d75b4dc.png?v=1730325166"}, {"name": "Forest Green", "key": "forest green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/11_2adbd22c-d89a-42a9-9291-60073bb3cb12.png?v=1730325166"}, {"name": "Red", "key": "red", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/12_60d161d0-54a9-4cb4-a818-04a36ff89f55.png?v=1730325166"}, {"name": "Burgundy", "key": "burgundy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/13_f8366c82-87ba-4cd6-9fc1-b73006be2808.png?v=1730325166"}, {"name": "Rouge Pink", "key": "rouge pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/14_87f1486e-4a4a-4530-95f5-20f8d5e29866.png?v=1730325166"}, {"name": "Light Pink", "key": "light pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/15_38e1a2c1-ef46-4365-9645-3240b49242f1.png?v=1730325166"}, {"name": "Yellow", "key": "yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/16_808ff360-b38e-4312-abb3-7692d525efcf.png?v=1730325166"}, {"name": "Coral", "key": "coral", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/17_d34ef783-1af3-4631-8e08-70d1666e4bd5.png?v=1730325166"}, {"name": "Purple", "key": "purple", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/18_cc32c5ce-56a3-4049-bdbe-ca45d3a0a30e.png?v=1730325166"}]}], "regular_mid_blend_sweatpants": [{"name": "Mid Blend Straight Leg Sweatpants", "url": "https://merchpier.com/products/mid-blend-straight-leg-sweatpants", "colors": [{"name": "Brown", "key": "brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/11_ee37c527-edb9-45c2-88d8-25b8dd502f1f.png?v=1730410833"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/10_5c9875ba-c926-4dc3-aaab-5c246dacee75.png?v=1730410833"}, {"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/9_376006a0-1b5f-4253-adb2-a85eef31fe98.png?v=1730410833"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/1_ad11f821-6d51-4f42-8207-2e8be19ec6da.png?v=1730410833"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/7_8b042952-bbff-4b49-aa1c-0bf3a8de2600.png?v=1730410833"}, {"name": "Blue", "key": "blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/4_be11453d-02b5-4254-ac73-f8dc8e3e5af5.png?v=1730410833"}, {"name": "Green", "key": "green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/5_3cfe52ec-92bf-412d-9572-318353d790b5.png?v=1730410833"}, {"name": "Gray", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/2_881a68e3-1f47-47aa-becb-7213bf16e22d.png?v=1730410833"}, {"name": "Beige", "key": "beige", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/3_6c3e8461-a475-4fea-ab20-5760296e6864.png?v=1730410833"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/8_c76f8e0a-04cb-45cf-bb43-75b747e7f354.png?v=1730410833"}, {"name": "Sand", "key": "sand", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/6_54d2a602-deb1-4ebb-a954-4b8f4e255e52.png?v=1730410833"}, {"name": "Camouflage", "key": "camouflage", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/camo_fcc32880-8990-4c2d-8c5b-af8aa47fde0a.png?v=1760127465"}]}, {"name": "Mockneck Matching Sweatpants", "url": "https://merchpier.com/products/mockneck-matching-sweatpants", "colors": [{"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneckmatchingsweatpants_pink.png?v=1759513471"}, {"name": "Butter Yellow", "key": "butter yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneckmatchingsweatpants_butter.png?v=1759513471"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneckmatchingsweatpants_grey.png?v=1759513471"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneckmatchingsweatpants_white.png?v=1759513471"}, {"name": "Beige", "key": "beige", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneckmatchingsweatpants_beige.png?v=1759513471"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneckmatchingsweatpants_navy.png?v=1759513471"}, {"name": "Dark Brown", "key": "dark brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneckmatchingsweatpants_brown.png?v=1759513471", "custom": true}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneckmatchingsweatpants_black.png?v=1759513471"}]}], "tank_group": [{"name": "Classic Tank (incl. Square Neck)", "url": "https://merchpier.com/products/classic-tank-1", "colors": [{"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Classic_Tank_Black.png?v=1795639329"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Classic_Tank_Heather_Gray.png?v=1795639329"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Classic_Tank_White.png?v=1795639329"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Classic_Tank_Navy.png?v=1795639329", "custom": true}, {"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Classic_Tank_Pink.png?v=1795640865", "custom": true}, {"name": "Red", "key": "red", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Classic_Tank_Red.png?v=1795640866", "custom": true}]}, {"name": "High Neck Tank", "url": "https://merchpier.com/products/high-neck-tank-1", "colors": [{"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/High_Neck_Tank_White.png?v=1795563505"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/High_Neck_Tank_Black.png?v=1795563206"}, {"name": "Gray", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/High_Neck_Tank_Gray.png?v=1795563206"}, {"name": "Coffee", "key": "coffee", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/High_Neck_Tank_Coffee.png?v=1795563206"}, {"name": "Light Coffee", "key": "light coffee", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/High_Neck_Tank_Light_Coffee.png?v=1795563206"}]}, {"name": "Thin Strap Tank", "url": "https://merchpier.com/products/custom-thin-strap-tank", "colors": [{"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Strap_Tank_White.png?v=1795564941"}, {"name": "Grey", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Strap_Tank_Heather_Gray_Front_Store_500x720_1966b40f-9709-4ee4-94b6-511e628167b5.png?v=1795565325"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Strap_Tank_Black.png?v=1795564941"}, {"name": "Beige", "key": "beige", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Strap_Tank_Beige.png?v=1795564941", "custom": true}, {"name": "Red", "key": "red", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Strap_Tank_Red.png?v=1795564941", "custom": true}, {"name": "Tiffany Blue", "key": "tiffany blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Strap_Tank_Tiffany_Blue.png?v=1795564941", "custom": true}, {"name": "Blue", "key": "blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Strap_Tank_Blue.png?v=1795564941", "custom": true}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Strap_Tank_Navy.png?v=1795564941", "custom": true}]}], "off_shoulder_tee": [{"name": "Off-Shoulder T-shirt", "url": "https://merchpier.com/products/off-shoulder-t-shirt", "colors": [{"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/OffShoulderTee_white.png?v=1781209928"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/OffShoulderTee_navy.png?v=1781209928"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/OffShoulderTee_black.png?v=1781209928"}, {"name": "Dark Red", "key": "dark red", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/OffShoulderTee_maroon.png?v=1781209928"}, {"name": "Yellow", "key": "yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/OffShoulderTee_yellow.png?v=1781209928"}]}, {"name": "Fitted Off-Shoulder T-shirt", "url": "https://merchpier.com/products/fitted-off-shoulder-t-shirt", "colors": [{"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/FittedOffShoulder_W.png?v=1781214299"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/FittedOffShoulder_Bl.png?v=1781214299"}]}, {"name": "Cropped Off-Shoulder Tee", "url": "https://merchpier.com/products/off-shoulder-crop-top", "colors": [{"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/IMG_7956.png?v=1765216548"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/IMG_7958.png?v=1765216548"}, {"name": "Gray", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/IMG_7957.png?v=1765216551"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Cropped_Off_Shoulder_Tee_Navy.png?v=1795210717"}, {"name": "Burgundy", "key": "burgundy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Cropped_Off_Shoulder_Tee_Burgundy.png?v=1795210717"}]}, {"name": "Oversized Off Shoulder Tee", "url": "https://merchpier.com/products/oversized-off-shoulder-tee", "colors": [{"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Oversized_Off_Shoulder_Tee_White.png?v=1795207601"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Oversized_Off_Shoulder_Tee_Navy.png?v=1795207601"}, {"name": "Burgundy", "key": "burgundy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Oversized_Off_Shoulder_Tee_Burgundy.png?v=1795207601"}, {"name": "Gray", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Oversized_Off_Shoulder_Tee_Gray.png?v=1795207601"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Oversized_Off_Shoulder_Tee_Black.png?v=1795207601"}]}], "mock_neck": [{"name": "Mockneck", "url": "https://merchpier.com/products/mockneck", "colors": [{"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_pink.png?v=1759428737"}, {"name": "Butter Yellow", "key": "butter yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_butter.png?v=1759428737"}, {"name": "Baby Blue", "key": "baby blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_babyblue.png?v=1780696248"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_navy.png?v=1759428737"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_grey.png?v=1759428737"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_white_5ef596ef-c204-4264-b5ec-a5c31f3919d4.png?v=1759428737"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_black.png?v=1759428737"}, {"name": "Beige", "key": "beige", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_beige.png?v=1759428737", "custom": true}, {"name": "Dark Brown", "key": "dark brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_brown.png?v=1759428737", "custom": true}, {"name": "Lavender", "key": "lavender", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_Purple.png?v=1795642094"}]}], "mock_neck_shorts": [{"name": "Mockneck Matching Sweatshorts", "url": "https://merchpier.com/products/mockneck-matching-sweatshorts", "colors": [{"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_pink.png?v=1759861381"}, {"name": "Butter Yellow", "key": "butter yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_butter.png?v=1759861429"}, {"name": "Baby Blue", "key": "baby blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_pink_15972339-4de4-4626-8b9d-5b341aca2d8d.png?v=1780695894"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_navy.png?v=1759861429"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_grey.png?v=1759861429"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_white.png?v=1759861429"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_black.png?v=1759861429"}, {"name": "Beige", "key": "beige", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_cream.png?v=1759861429", "custom": true}, {"name": "Dark Brown", "key": "dark brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_brown.png?v=1759861429", "custom": true}]}, {"name": "Mid Blend Shorts", "url": "https://merchpier.com/products/mid-blend-shorts", "colors": [{"name": "Cream", "key": "cream", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_cream_f0747bf5-44dd-486c-bd8d-530bbd6dfda6.png?v=1760733640"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_navy_3c1fe062-5c3b-4ccc-907c-fb0b8d907322.png?v=1760733640"}, {"name": "Butter Yellow", "key": "butter yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_butter_9f3b5e2c-cb1f-4412-b5d9-e4aadaaa6e6e.png?v=1760733640"}, {"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_pink_5ee6b873-beac-4614-b4bf-cb33a8b063e4.png?v=1760733623"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_white_18443b2c-0cbc-493b-81eb-6a5393e1ca44.png?v=1760733622"}]}]};
+ const BW_ONLY_COMMON={"tank_group": true, "off_shoulder_tee": true, "mock_neck": true, "mock_neck_shorts": true};
+ const POCKET_TOGGLE={"classic_tee_no_pocket": true, "vintage_wash_tee": true};
+ const commonOrder=['white','black','navy','grey','light grey','cream','beige'];
+ function groupOf(col,bwOnly){if(col.custom)return 'other';if(bwOnly&&col.key!=='white'&&col.key!=='black')return 'other';return commonOrder.includes(col.key)?'common':'other';}
+ const tones={"white": "#ffffff", "black": "#222222", "navy": "#242c49", "grey": "#999b9c", "light grey": "#d8d9d9", "dark grey": "#5c5e60", "cream": "#f4eddb", "beige": "#d6c5ad", "ultra light grey": "#e4e1d9", "sand": "#c9b69e", "brown": "#715348", "dark brown": "#513831", "green": "#53664b", "dark green": "#354e40", "maroon": "#76343e", "pink": "#efb8c9", "blue": "#7292b7", "butter": "#f0df9a", "butter yellow": "#f0df9a", "light blue": "#8eaec9", "red": "#a8352f", "tiffany blue": "#8ed3cb", "coffee": "#6b4e3d", "light coffee": "#ab8a70", "khaki": "#bfa983", "dark khaki": "#8d7b55", "coco": "#6d5748", "olive green": "#6b6b42", "bright orange": "#e8641e", "orange": "#d9843c", "bright yellow": "#f2d230", "yellow": "#e9d464", "burgendy": "#6d2733", "burgundy": "#6d2733", "light pink": "#f2cdd6", "barbie pink": "#e0518f", "dark blue": "#2f3f63", "sky blue": "#a9cbe4", "marine blue": "#3a5e86", "cyan blue": "#5fb0c4", "light green": "#aac79a", "mint green": "#aedcc2", "purple": "#7c6598", "light purple": "#bcaad4", "matcha green": "#9fb07a", "light rose pink": "#f0cfd2", "haze blue": "#9fb3c8", "blizzard blue": "#cfe0ea", "sand yellow": "#e3d2a4", "royal blue": "#2f4ea1", "sage green": "#9bab8f", "forest green": "#2f4a37", "rouge pink": "#c75f72", "coral": "#e8806a", "baby blue": "#b9d4e8", "lavender": "#b3a4d4", "dark red": "#7a2c2c", "camouflage": "conic-gradient(#444735 0deg 100deg,#8c9471 100deg 180deg,#b2ab8b 180deg 260deg,#596548 260deg)"};
+ const dialog=document.createElement('dialog');dialog.className='product-photo-dialog';dialog.setAttribute('aria-labelledby','product-photo-title');
+ dialog.innerHTML='<header><h2 id="product-photo-title"></h2><button type="button" class="product-photo-close">Close</button></header><img alt="">';document.body.appendChild(dialog);
+ dialog.querySelector('button').addEventListener('click',()=>dialog.close());
+ dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();}});
+ function refresh(){
+  document.querySelectorAll('#primary-card,#extra-rows .extra-row').forEach(card=>{
+   const select=card.querySelector('select');if(!select)return;
+   const row=card.id==='primary-card'?state:extraRows.find(r=>'extra-row-'+r.rowId===card.id)?.rowState;
+   if(!row)return;
+   const photos=GALLERIES[select.value]||null;
+   const bwOnly=!!BW_ONLY_COMMON[select.value];
+   if(!POCKET_TOGGLE[select.value])delete row.withPocket;
+   const originalColor=card.querySelector('#color-row,.row-color-row')?.closest('.field-group');
+   if(originalColor)originalColor.hidden=!!photos;
+   let old=card.querySelector('.product-gallery');
+   if(old && old._selection!==row.productSelection){
+    const tech=old.querySelector('#technique-section,.row-tech-section'),anchor=card.querySelector('[data-technique-home]');
+    if(tech&&anchor)anchor.after(tech);old.remove();old=null;
+   }
+   if(!photos){
+    if(old){
+     const technique=old.querySelector('#technique-section,.row-tech-section');
+     const anchor=card.querySelector('[data-technique-home]');
+     if(technique && anchor)anchor.after(technique);
+     old.remove();
+    }
+    return;
+   }
+   if(old)return;
+   const gallery=document.createElement('section');gallery.className='product-gallery';gallery.setAttribute('aria-label','Product style reference');
+   const heading=document.createElement('p');heading.className='product-gallery-heading field-label';heading.innerHTML='<span class="step">2</span> Style &amp; color';gallery.appendChild(heading);
+   const grid=document.createElement('div');grid.className='product-gallery-grid';gallery.appendChild(grid);
+   if(!row.productSelection)row.productSelection={styleIndex:0,pickNames:photos.map(()=>null)};
+   gallery._selection=row.productSelection;
+   let activeIndex=row.productSelection.styleIndex;
+   const picks=photos.map((photo,i)=>{const name=row.productSelection.pickNames[i];return photo.colors.find(c=>c.name===name)||(name?{name}:null);});
+   function applyChoice(){
+    const pick=picks[activeIndex];
+    row.productSelection.styleIndex=activeIndex;row.productSelection.pickNames=picks.map(p=>p?.name||null);
+    row.productName=photos[activeIndex].name;row.productColorName=pick?.name||null;
+    if(!pick){row.productColorCategory=null;row.color=null;}
+    else if(pick.name==='Striped'){row.productColorCategory='stripe';row.color='stripe';}
+    else if(!pick.key){row.productColorCategory='none';row.color='rare';}
+    else if(pick.custom){row.productColorCategory='other-custom';row.color='rare';}
+    else if(groupOf(pick,bwOnly)==='common'){row.productColorCategory='common';row.color='bw';}
+    else {row.productColorCategory='less';row.color='bw';}
+    syncProductRow(card,row);
+   }
+   const entries=[];
+   photos.forEach((photo,index)=>{
+    const figure=document.createElement('figure');figure.className='product-photo-card';
+    const button=document.createElement('button');button.type='button';button.className='product-style-select';button.setAttribute('aria-label','Select '+photo.name);
+    const viewport=document.createElement('span');viewport.className='product-style-image';
+    const img=document.createElement('img');viewport.appendChild(img);
+    const expand=document.createElement('button');expand.type='button';expand.className='product-style-expand';expand.setAttribute('aria-label','Enlarge '+photo.name);expand.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>';
+    const name=document.createElement('a');name.className='product-style-name';name.textContent=photo.name+' ↗';name.target='_blank';name.rel='noopener noreferrer';
+    button.append(viewport,expand);figure.append(button,name);grid.appendChild(figure);
+    button.addEventListener('click',()=>{if(activeIndex!==index){activeIndex=index;applyChoice();renderAll();}});
+    expand.addEventListener('click',e=>{
+     e.stopPropagation();
+     const current=picks[index];const color=current&&current.key?current:photo.colors.find(c=>c.key==='white')||photo.colors[0];
+     dialog.querySelector('h2').textContent=photo.name+' — '+color.name;const full=dialog.querySelector('img');full.src=color.src||color.source||'';full.alt=photo.name+' — '+color.name;dialog.showModal();
+    });
+    name.addEventListener('click',()=>{const pick=picks[index];name.href=photo.url+(pick?.variant?'?variant='+pick.variant:'');});
+    entries.push({figure,button,img,name,photo});
+   });
+   // Mobile carousel: each card gets a "Selected style" badge and, when active,
+   // hosts the shared color panel directly inside it so style + color choice
+   // happen on the same swiped-to card. Hidden on desktop via CSS.
+   const mobileGalleryQuery=window.matchMedia('(max-width:700px)');
+   const dots=document.createElement('div');dots.className='product-gallery-dots';dots.setAttribute('aria-hidden','true');
+   const dotEls=photos.map((photo,index)=>{
+    const d=document.createElement('span');d.className='product-gallery-dot';dots.appendChild(d);
+    d.addEventListener('click',()=>{if(activeIndex!==index){activeIndex=index;applyChoice();renderAll();}});
+    return d;
+   });
+   grid.after(dots);
+   function updateCards(){
+    entries.forEach((entry,index)=>{
+     const isActive=index===activeIndex;
+     const pick=picks[index];const color=pick&&pick.key?pick:entry.photo.colors.find(c=>c.key==='white')||entry.photo.colors[0];
+     entry.figure.classList.toggle('is-active',isActive);
+     entry.button.setAttribute('aria-pressed',String(isActive));
+     entry.img.src=color.src||color.source||'';entry.img.alt=entry.photo.name+' — '+color.name;
+     entry.name.href=entry.photo.url+(pick?.variant?'?variant='+pick.variant:'');
+     if(isActive){
+      if(!entry.badge){
+       entry.badge=document.createElement('span');entry.badge.className='product-active-badge';
+       entry.badge.innerHTML='<svg class="product-active-badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>Selected style';
+       entry.figure.prepend(entry.badge);
+      }
+     } else if(entry.badge){
+      entry.badge.remove();entry.badge=null;
+     }
+     dotEls[index].classList.toggle('is-active',isActive);
+    });
+    if(mobileGalleryQuery.matches){
+     const activeFigure=entries[activeIndex].figure;
+     const activeBtn=activeFigure.querySelector('.product-style-select');
+     activeFigure.scrollIntoView&&grid.scrollTo&&grid.scrollTo({left:activeFigure.offsetLeft-(grid.clientWidth-activeFigure.offsetWidth)/2,behavior:'smooth'});
+    }
+   }
+   function placePanel(){
+    const techArea=gallery.querySelector('.product-technique-area');
+    if(mobileGalleryQuery.matches){
+     const activeFigure=entries[activeIndex].figure;
+     if(panel.parentElement!==activeFigure) activeFigure.appendChild(panel);
+    } else if(panel.parentElement!==gallery || panel.nextElementSibling){
+     gallery.insertBefore(panel, techArea||null);
+    }
+   }
+   mobileGalleryQuery.addEventListener('change',()=>{placePanel();renderSecondaryPanels();});
+   function renderSecondaryPanels(){
+    entries.forEach((entry,index)=>{
+     if(!mobileGalleryQuery.matches||index===activeIndex){
+      if(entry.secondaryPanel){entry.secondaryPanel.remove();entry.secondaryPanel=null;}
+      return;
+     }
+     if(!entry.secondaryPanel){
+      entry.secondaryPanel=document.createElement('section');
+      entry.secondaryPanel.className='product-color-panel product-color-panel-secondary';
+      entry.figure.appendChild(entry.secondaryPanel);
+     }
+     const sp=entry.secondaryPanel;sp.innerHTML='';
+     const photo=entry.photo,pick=picks[index];
+     const head=document.createElement('div');head.className='product-color-heading';
+     const label=document.createElement('strong');label.textContent='Color';
+     const current=document.createElement('span');current.className='product-color-current';current.textContent=pick?pick.name:'—';
+     head.append(label,current);sp.appendChild(head);
+     const allButtons=[],legends=[];
+     function choose(value,button){
+      picks[index]=value;activeIndex=index;applyChoice();
+      allButtons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+      renderAll();
+     }
+     for(const grp of ['common','other']){
+      const colors=photo.colors.filter(c=>groupOf(c,bwOnly)===grp);if(!colors.length)continue;
+      if(grp==='common')colors.sort((a,b)=>commonOrder.indexOf(a.key)-commonOrder.indexOf(b.key));
+      else colors.sort((a,b)=>(a.custom?1:0)-(b.custom?1:0));
+      const group=document.createElement('div');group.className='product-swatch-group';group.setAttribute('role','group');
+      const groupLabel=grp==='common'?'Common in-stock':'Other colors';group.setAttribute('aria-label',groupLabel);
+      const title=document.createElement('div');title.className='product-swatch-title';title.textContent=groupLabel;group.appendChild(title);
+      if(colors.some(c=>c.custom)){const lg=document.createElement('span');lg.className='product-swatch-legend';lg.textContent='Custom';lg.hidden=!(pick&&pick.custom);title.appendChild(lg);legends.push(lg);}
+      const row2=document.createElement('div');row2.className='product-swatches';group.appendChild(row2);
+      colors.forEach(c=>{
+       const b=document.createElement('button');b.type='button';b.className='product-swatch';b.title=c.name;b.setAttribute('aria-label',photo.name+' — '+c.name);b.dataset.color=c.name;b.setAttribute('aria-pressed',String(pick===c));if(c.custom){b.classList.add('is-custom');b.title=c.name+' \u2014 Custom item';}
+       const dot=document.createElement('span');dot.className='product-swatch-dot';dot.style.background=c.key==='camouflage'?'conic-gradient(#444735 0deg 100deg,#8c9471 100deg 180deg,#b2ab8b 180deg 260deg,#596548 260deg)':tones[c.key]||'#aaa';b.appendChild(dot);
+       b.addEventListener('click',()=>choose(c,b));allButtons.push(b);row2.appendChild(b);
+      });sp.appendChild(group);
+     }
+     const options=document.createElement('div');options.className='product-special-options';options.setAttribute('role','group');options.setAttribute('aria-label','Additional color options');
+     for(const value of ['None of the Above','Striped']){
+      const b=document.createElement('button');b.type='button';b.className='product-special-option';b.textContent=value;b.setAttribute('aria-pressed',String(pick?.name===value));b.addEventListener('click',()=>choose({name:value},b));allButtons.push(b);options.appendChild(b);
+     }sp.appendChild(options);
+    });
+   }
+   const panel=document.createElement('section');panel.className='product-color-panel';gallery.appendChild(panel);
+   function renderColorPanel(){
+    panel.innerHTML='';
+    const photo=photos[activeIndex],pick=picks[activeIndex];
+    const head=document.createElement('div');head.className='product-color-heading';
+    const label=document.createElement('strong');label.textContent='Color';
+    const current=document.createElement('span');current.className='product-color-current';current.textContent=pick?pick.name:'—';
+    head.append(label,current);panel.appendChild(head);
+    const allButtons=[],legends=[];
+    function choose(value,button){
+     picks[activeIndex]=value;applyChoice();
+     current.textContent=value.name;
+     legends.forEach(l=>l.hidden=!value.custom);
+     allButtons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+     updateCards();
+    }
+    for(const grp of ['common','other']){
+     const colors=photo.colors.filter(c=>groupOf(c,bwOnly)===grp);if(!colors.length)continue;
+     if(grp==='common')colors.sort((a,b)=>commonOrder.indexOf(a.key)-commonOrder.indexOf(b.key));
+     else colors.sort((a,b)=>(a.custom?1:0)-(b.custom?1:0));
+     const group=document.createElement('div');group.className='product-swatch-group';group.setAttribute('role','group');
+     const groupLabel=grp==='common'?'Common in-stock':'Other colors';group.setAttribute('aria-label',groupLabel);
+     const title=document.createElement('div');title.className='product-swatch-title';title.textContent=groupLabel;group.appendChild(title);
+     if(colors.some(c=>c.custom)){const lg=document.createElement('span');lg.className='product-swatch-legend';lg.textContent='Custom';lg.hidden=!(pick&&pick.custom);title.appendChild(lg);legends.push(lg);}
+     const row2=document.createElement('div');row2.className='product-swatches';group.appendChild(row2);
+     colors.forEach(c=>{
+      const b=document.createElement('button');b.type='button';b.className='product-swatch';b.title=c.name;b.setAttribute('aria-label',photo.name+' — '+c.name);b.dataset.color=c.name;b.setAttribute('aria-pressed',String(pick===c));if(c.custom){b.classList.add('is-custom');b.title=c.name+' \u2014 Custom item';}
+      const dot=document.createElement('span');dot.className='product-swatch-dot';dot.style.background=c.key==='camouflage'?'conic-gradient(#444735 0deg 100deg,#8c9471 100deg 180deg,#b2ab8b 180deg 260deg,#596548 260deg)':tones[c.key]||'#aaa';b.appendChild(dot);
+      b.addEventListener('click',()=>choose(c,b));allButtons.push(b);row2.appendChild(b);
+     });panel.appendChild(group);
+    }
+    const options=document.createElement('div');options.className='product-special-options';options.setAttribute('role','group');options.setAttribute('aria-label','Additional color options');
+    for(const value of ['None of the Above','Striped']){
+     const b=document.createElement('button');b.type='button';b.className='product-special-option';b.textContent=value;b.setAttribute('aria-pressed',String(pick?.name===value));b.addEventListener('click',()=>choose({name:value},b));allButtons.push(b);options.appendChild(b);
+    }panel.appendChild(options);
+   }
+   function renderAll(){updateCards();renderColorPanel();renderSecondaryPanels();placePanel();}
+   applyChoice();
+   renderAll();
+   if(POCKET_TOGGLE[select.value]){
+    const pk=document.createElement('label');pk.className='pocket-toggle';
+    const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!row.withPocket;
+    const tx=document.createElement('span');tx.textContent='With pocket';
+    pk.append(cb,tx);heading.after(pk);
+    cb.addEventListener('change',()=>{row.withPocket=cb.checked;syncProductRow(card,row);});
+   }
+   select.closest('.field-group').appendChild(gallery);
+   // Move the existing controls, preserving handlers, state and calculation logic.
+   const technique=card.querySelector('#technique-section,.row-tech-section');
+   if(technique){
+    let anchor=card.querySelector('[data-technique-home]');
+    if(!anchor){anchor=document.createElement('span');anchor.hidden=true;anchor.setAttribute('data-technique-home','');technique.before(anchor);}
+    const area=document.createElement('div');area.className='product-technique-area';
+    gallery.appendChild(area);area.appendChild(technique);
+   }
+  });
+ }
+ document.addEventListener('change',()=>queueMicrotask(refresh));
+ document.addEventListener('click',()=>queueMicrotask(refresh));
+ new MutationObserver(refresh).observe(document.getElementById('extra-rows'),{childList:true});
+ refresh();
+})();
+
+</script>
+<style id="answer-panel-clean">
+/* ── Answer panel (B): card grid, no colored pill badges ──── */
+#answer-workspace{display:flex;flex-direction:column;gap:20px}
+#results, .results-clone .clone-body{display:flex;flex-direction:column;gap:22px}
+.answer-block{gap:10px}
+.answer-block-label{font-size:10.5px;font-weight:700;letter-spacing:.7px;color:#686970}
+
+.result-cards{gap:0;border:1px solid var(--border);border-radius:12px;background:#fff;overflow:hidden}
+.result-card{position:relative;border:0;border-radius:0;padding:16px 16px 14px;background:transparent;overflow:visible}
+.result-card.expedited{border-top:1px solid var(--border)}
+.result-card::before{display:none !important}
+.result-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.result-card-label{display:inline-flex;align-items:center;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;padding:3px 10px;border-radius:6px}
+.result-card.standard .result-card-label{color:var(--standard);background:color-mix(in srgb, var(--standard) 14%, white)}
+.result-card.expedited .result-card-label{color:var(--expedited);background:color-mix(in srgb, var(--expedited) 14%, white)}
+.result-card-date{font-size:23px;font-weight:800;margin-top:8px;letter-spacing:-.5px}
+.result-card-weeks{font-size:12px;margin-top:0}
+.delivery-timeline{margin-top:10px;padding-top:0;border-top:0}
+.delivery-timeline summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;font-weight:600;padding:5px 0;color:var(--text-sub);cursor:pointer;transition:color .15s}
+.delivery-timeline summary:hover{color:var(--accent)}
+.delivery-timeline summary::-webkit-details-marker{display:none}
+.delivery-timeline summary::after{content:"";width:6px;height:6px;flex:0 0 auto;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);transition:transform .15s}
+.delivery-timeline[open] summary::after{transform:rotate(-135deg)}
+.delivery-timeline:focus-within summary{outline:none}
+.delivery-timeline summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:4px}
+.timeline-stage{padding:8px 0;font-size:12px;border-bottom:1px solid var(--border)}
+.timeline-stage:last-child{border-bottom:0}
+
+.moq-row{padding:12px 16px;background:#fafafa;border:0;border-radius:10px;display:flex;align-items:center;justify-content:space-between}
+.answer-block:has(.moq-row) .answer-block-label{margin:0}
+.moq-value{font-size:19px;color:var(--text)}
+
+/* Based on — one quiet sentence, bordered card; only "Custom" gets color */
+.config-trail{display:block;padding:13px 15px;background:#fff;border:1px solid var(--border);border-radius:10px;text-align:left}
+.config-trail>*{vertical-align:baseline}
+.trail-item-heading{display:block;margin:12px 0 6px !important;flex-basis:auto !important;font-size:10.5px;font-weight:700;color:#75757b;text-transform:uppercase;letter-spacing:.4px;text-align:left}
+.trail-item-heading:first-child{margin-top:0 !important}
+.trail-node{display:inline;background:transparent;border:0;padding:0;font-size:12px;font-weight:500;color:var(--text);line-height:1.8}
+.trail-badge{font-size:9px;padding:1px 5px;margin-left:5px;border-radius:3px;vertical-align:1px}
+.trail-badge.instock{color:#686970;background:#f0f0ef;font-weight:600}
+.trail-badge.custom{color:#d52264;background:var(--brand-soft);font-weight:700}
+.trail-plus,.trail-arrow{color:var(--text-sub);font-size:12px;margin:0 2px}
+
+.trail-item-name{font-size:15px;font-weight:700;color:var(--text);margin:2px 0 5px;line-height:1.3}
+.trail-item-name.with-badge{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.trail-attr-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 0}
+.trail-attr-text{font-size:13px;color:var(--text-sub);line-height:1.4}
+.trail-item-name.with-badge .trail-badge,.trail-attr-row .trail-badge{margin-left:0;flex:0 0 auto}
+
+.trail-result-row{margin-top:8px}
+.trail-result{display:inline-flex;padding:0;border:0 !important;font-size:12px;font-weight:600;text-transform:none;letter-spacing:0;background:transparent !important}
+.trail-result.instock{color:var(--text-sub)}
+.trail-result.custom{color:var(--accent);font-weight:700}
+.trail-result-toggle{all:unset;display:inline-flex;align-items:center;gap:6px;cursor:pointer;border-radius:6px}
+.trail-result-toggle:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.trail-result-toggle.no-reason{cursor:default}
+.trail-result-chevron{width:6px;height:6px;flex:0 0 auto;border-right:1.5px solid var(--accent);border-bottom:1.5px solid var(--accent);transform:rotate(45deg);transition:transform .15s;margin-top:-2px}
+.trail-result-toggle.open .trail-result-chevron{transform:rotate(-135deg);margin-top:2px}
+.trail-result-reason{margin-top:7px;padding:9px 11px;background:var(--brand-soft);border-radius:7px;font-size:12px;color:#d52264;line-height:1.55}
+.trail-result-reason div+div{margin-top:3px}
+
+.details-toggle{font-size:11.5px;color:var(--text-sub);font-weight:600}
+.details-panel{background:#fafafa;border-radius:8px;padding:14px}
+.details-line{font-size:11.5px;padding:5px 0}
+.details-note{font-size:11px}
+
+</style>
+<style id="wcag-polish">
+/* Item / Color / Technique field headers: unify weight, color and vertical alignment
+   (Color previously rendered at font-weight:900 via a <strong> tag, noticeably bolder
+   and darker than the plain-text Item/Technique labels at font-weight:600). */
+.field-label,
+.product-color-heading,
+.product-color-heading strong {
+  font-weight: 700;
+  color: #242522;
+}
+.product-color-heading { align-items: center; }
+
+/* Focus indicators (WCAG 2.2 SC 2.4.11 / 1.4.11): the previous outline color (#ffb3df,
+   some uses further washed out with alpha) measured ~1.6:1 against white — effectively
+   invisible for keyboard users. Replaced with the solid brand accent (~7:1). */
+select:focus, .tech-trigger:focus-visible, input[type="date"]:focus {
+  outline: 3px solid var(--accent);
+  border-color: var(--accent);
+}
+.color-card input:focus-visible + .color-label {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+/* .tech-option is a div (role="checkbox"), not a <button>, so it needs its own
+   focus-visible rule — the technique chips were previously keyboard-unreachable
+   entirely (no tabindex, no key handler); both are now fixed alongside this. */
+.tech-option:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Interactive control borders (WCAG 1.4.11 Non-text Contrast): the shared --border token
+   (~1.3:1 against white) is fine for decorative dividers but too faint to mark the boundary
+   of a clickable field. Raised to ~3.2:1 for selects, inputs, technique chips and color
+   cards; selected/checked states keep their existing accent-colored border. */
+select, input[type="date"], .tech-trigger, .tech-option, .color-label, .product-special-option {
+  border-color: #8f8f97;
+}
+.tech-option.selected,
+.color-card input:checked + .color-label,
+.product-special-option[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+/* Muted text colors darkened to meet 4.5:1 against their surfaces — see audit notes.
+   (multi-hint, answer-block-label, trail-badge, trail-item-heading, result-card-weeks
+   were fixed at the declaration site; --text-sub was fixed at its :root definition.) */
+</style>
+<style id="mobile-style-carousel">
+/* Phone-width "Select a style" carousel: the 3 style cards become a
+   horizontally swiped, scroll-snapped row, and the shared Color panel
+   is relocated (by JS) into whichever card is currently active, so
+   style + color are chosen together on one card. Desktop is untouched. */
+.product-active-badge{display:none}
+.product-gallery-dots{display:none}
+
+@media(max-width:700px){
+  .product-gallery{padding:0;background:transparent;border:0}
+  .product-gallery-grid{
+    display:flex!important;flex-wrap:nowrap;gap:14px;
+    overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;
+    scrollbar-width:none;margin:0 -16px;padding:2px 16px 6px;scroll-padding:0 16px;
+  }
+  .product-gallery-grid::-webkit-scrollbar{display:none}
+  .product-photo-card{flex:0 0 84%;scroll-snap-align:center;overflow:visible}
+  .product-style-image{height:200px}
+  .product-photo-card .product-color-panel{
+    margin-top:18px!important;padding-top:16px!important;border-top:1px solid var(--border)!important;background:transparent!important;
+  }
+  .product-gallery-dots{
+    display:flex!important;justify-content:center;gap:6px;margin-top:12px;
+  }
+  .product-gallery-dot{width:9px;height:9px;border-radius:50%;background:var(--border);cursor:pointer;border:0;padding:0;transition:background-color .15s,width .15s}
+  .product-gallery-dot.is-active{background-color:var(--accent);width:20px;border-radius:5px}
+}
+</style>
+<style id="gallery-v13">
+.product-swatch-dot{position:relative}
+.product-swatch.is-custom .product-swatch-dot::after{
+  content:'';position:absolute;right:-2px;top:-2px;width:10px;height:10px;
+  border-radius:50%;background:#b4532a;border:2px solid #fff;box-sizing:border-box;
+}
+.product-swatch-title{display:flex;align-items:center;gap:8px}
+.product-swatch-legend{display:inline-flex;align-items:center;gap:4px;font-size:10px;
+  font-weight:500;color:#b4532a;text-transform:none;letter-spacing:0}
+.product-swatch-legend::before{content:'';width:8px;height:8px;border-radius:50%;
+  background:#b4532a;flex:none}
+.pocket-toggle{display:inline-flex;align-items:center;gap:7px;margin:0 0 12px;
+  font-size:12px;font-weight:500;cursor:pointer;user-select:none}
+.pocket-toggle input{accent-color:var(--accent);width:15px;height:15px;margin:0;cursor:pointer}
+.data-stamp{font-size:10px;color:var(--text-sub);text-align:right;opacity:.75;
+  padding:0 0 10px}
+/* keep the Standard / Rush pill on one line when the text beside it is long */
+.result-card-head{align-items:flex-start}
+.result-card-label{flex:none;white-space:nowrap}
+.result-card-weeks{min-width:0;text-align:right;line-height:1.35}
+</style>
+</body>
+</html>
