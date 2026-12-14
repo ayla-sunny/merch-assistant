@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Merch Assistant</title>
-  <meta name="claude:search" content="An internal sales tool for estimating apparel production delivery dates and minimum order quantities. Pick an item, style, color and decoration technique, enter a payment date, and get standard and rush delivery dates plus MOQ. Light, compact form layout with product photo swatches and an answer panel.">
   <style>
 /* ── Reset ─────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -906,13 +905,13 @@ select { padding-right:30px; }
       <div id="primary-inline-notes" hidden></div>
     </div>
 
-    <!-- ADD ROW BUTTON -->
+    <!-- EXTRA ROWS container -->
+    <div id="extra-rows"></div>
+
+    <!-- ADD ROW BUTTON (below all items) -->
     <div id="add-row-wrap" hidden>
       <button type="button" id="add-row-btn" class="add-row-btn">＋ Add Another Item</button>
     </div>
-
-    <!-- EXTRA ROWS container -->
-    <div id="extra-rows"></div>
 
     <!-- STEP 4: Payment Date -->
     <section class="field-group" id="date-section" hidden>
@@ -1611,11 +1610,23 @@ function syncAddRowBtn() {
 
 let lastAnswerSnapshot = null;
 function answerSnapshot() {
-  const row = r => ({itemId:r.itemId, color:r.color, productName:r.productName||null, productColorName:r.productColorName||null, productColorCategory:r.productColorCategory||null, techniqueIds:[...r.techniqueIds].sort(), embWidth:r.embWidth});
+  const row = r => ({itemId:r.itemId, color:r.color, productName:r.productName||null, productColorName:r.productColorName||null, productColorCategory:r.productColorCategory||null, techniqueIds:[...r.techniqueIds].sort(), embWidth:r.embWidth, withPocket:!!r.withPocket});
   return JSON.stringify({rows:[state,...extraRows.map(r=>r.rowState)].map(row), paymentDate:state.paymentDate});
 }
 function syncAnswerStatus() {
-  document.getElementById("answer-stale").hidden = lastAnswerSnapshot === null || lastAnswerSnapshot === answerSnapshot();
+  const upToDate = lastAnswerSnapshot !== null && lastAnswerSnapshot === answerSnapshot();
+  document.getElementById("answer-stale").hidden = lastAnswerSnapshot === null || upToDate;
+  // Button: "Get Answer" (black when ready) or grey "✓ Answer up to date" until something changes
+  if (upToDate) {
+    $calcBtn.disabled = true;
+    $calcBtn.textContent = "✓ Answer up to date";
+    $calcBtn.classList.add("is-current");
+  } else {
+    $calcBtn.textContent = "Get Answer";
+    $calcBtn.classList.remove("is-current");
+    const primaryOk = getItem(state.itemId)?.group === "other" || isReady();
+    $calcBtn.disabled = !(primaryOk && extraRows.every(r => isRowReady(r.rowState)));
+  }
 }
 function presentAnswer() {
   lastAnswerSnapshot = answerSnapshot();
@@ -1806,7 +1817,7 @@ function addExtraRow() {
       </div>
     </div>
     <div class="field-group">
-      <label class="field-label"><span class="step" style="background:var(--accent-dim)">2</span> Color</label>
+      <label class="field-label"><span class="step">2</span> Color</label>
       <div class="color-row row-color-row disabled">
         <label class="color-card"><input type="radio" name="row-color-${rowId}" value="bw"/><span class="color-label">Black / White</span></label>
         <label class="color-card"><input type="radio" name="row-color-${rowId}" value="common"/><span class="color-label">Common In-Stock Color</span></label>
@@ -1814,7 +1825,7 @@ function addExtraRow() {
       </div>
     </div>
     <div class="field-group row-tech-section" style="display:none">
-      <label class="field-label"><span class="step" style="background:var(--accent-dim)">3</span> Technique <span class="multi-hint">Select all that apply</span></label>
+      <label class="field-label"><span class="step">3</span> Technique <span class="multi-hint">Select all that apply</span></label>
       <div class="tech-dropdown">
         <button type="button" class="tech-trigger row-tech-trigger">
           <span class="row-tech-trigger-lbl">— Select technique(s) —</span>
@@ -2188,6 +2199,7 @@ $calcBtn.addEventListener("click", () => { if (!$calcBtn.disabled) calculate(); 
 $resetBtn.addEventListener("click", doReset);
 
 function doReset() {
+  expandAllItems();
   clearProductChoice(state);
   lastAnswerSnapshot = null;
   hide($results);
@@ -2237,15 +2249,15 @@ function renderNotes(notes) {
 function showOtherResult() {
   document.querySelectorAll(".delivery-timeline").forEach(el=>el.remove());
   $moqValue.textContent = "—";
-  document.getElementById("config-trail").textContent = getItem(state.itemId).label || $itemSelect.selectedOptions[0].textContent;
+  renderConfigTrail([state]);
   document.getElementById("details-panel").innerHTML = "";
-  document.getElementById("details-panel").hidden = true;
-  document.getElementById("details-toggle").classList.remove("open");
+  setDetailsOpen(false);
   $standardDate.textContent = "—"; $standardWeeks.textContent = "";
   $expeditedDate.textContent = "—"; $expeditedWeeks.textContent = "";
   $expeditedCard.className = "result-card expedited na";
-  renderNotes(["Please contact Operations directly to discuss this item."]);
+  renderNotes([]);
   presentAnswer();
+  afterAnswer();
 }
 
 // ── Multi-select: resolve winning turnaround ──────────────────
@@ -2354,6 +2366,10 @@ function renderInlineSummary(containerEl, rowState) {
   }
   const dash = `<span style="color:var(--text-sub)">—</span>`;
 
+  // MOQ
+  containerEl.appendChild(chip("MOQ", result && result.moq !== null && result.moq !== undefined ? String(result.moq) : dash));
+  containerEl.appendChild(divider());
+
   // Standard
   containerEl.appendChild(chip("Standard", result && result.stdWeeks ? `${result.stdWeeks}w` : dash));
   containerEl.appendChild(divider());
@@ -2368,15 +2384,6 @@ function renderInlineSummary(containerEl, rowState) {
   } else {
     containerEl.appendChild(chip("Rush", dash));
   }
-
-  // MOQ
-  if (result && result.moq !== null && result.moq !== undefined) {
-    containerEl.appendChild(divider());
-    containerEl.appendChild(chip("MOQ", String(result.moq)));
-  } else if (!result) {
-    containerEl.appendChild(divider());
-    containerEl.appendChild(chip("MOQ", dash));
-  }
 }
 
 // ── Get item-specific inline notes (shown immediately on selection) ──
@@ -2385,7 +2392,7 @@ function clearProductChoice(row) {
 }
 function rowItemNotes(row) {
   const notes = getItemNotes(row.itemId, row.color, row.techniqueIds, row.embWidth);
-  if(row.productColorCategory === 'less') notes.push("Please ask Operations to check if there is enough in-stock inventory for the selected color and order quantity.");
+  if(row.productColorCategory === 'less') notes.push("Less common color: check stock with Operations for this quantity.");
   return notes;
 }
 function syncProductRow(card,row) {
@@ -2406,32 +2413,8 @@ function getItemNotes(itemId, color, techniqueIds, embWidth) {
   if (item.group !== "custom") {
     for (const id of techniqueIds) { const t = getTech(id); if (t && t.forceCustom) { forceCustom = true; break; } }
   }
-  // Embroidery > 10 inch
-  if (techniqueIds.has("embroidery") && embWidth === "no") {
-    notes.push("Embroidery wider than 10 inches — this item will be treated as a custom order.");
-    forceCustom = true;
-  }
-  // Rare color → forceCustom (silent for most items)
-  if (color === "rare" && item.group !== "custom" && !forceCustom) {
-    forceCustom = true;
-    // Only show note for color-restricted items (Tank / Off Shoulder)
-    if (item.colorRestricted) {
-      notes.push("Confirm with Operations whether in-stock options are available — may expedite delivery.");
-    }
-  }
-  // Color-restricted items with non-BW (Common / Stripe also trigger)
-  if (item.colorRestricted && color && color !== "bw" && !forceCustom) {
-    forceCustom = true;
-    notes.push("Confirm with Operations whether in-stock options are available — may expedite delivery.");
-  }
-  // Mock Neck colour rules retired — the website's Custom marker decides.
-  if (false) {
-    notes.push("Please confirm with Operations that stock is sufficient.");
-    notes.push("Note: Beige and Brown are custom items.");
-  }
-  if (false) {
-    notes.push("Note: Beige and Brown are custom items.");
-  }
+  // Item notes that depend only on item/colour/technique.
+  // (Embroidery > 10 in: shown as a Custom badge instead. Colour-restricted note: retired.)
   return notes;
 }
 
@@ -2458,7 +2441,7 @@ function collectRowNotes(rowState, paymentDate) {
   const notes = [];
   // Autumn/winter seasonal warning — needs payment date
   if (item.isAutumn && item.group !== "custom" && AUTUMN_WARNING_MONTHS.includes(getMonth(paymentDate))) {
-    notes.push("Seasonal notice: inventory for autumn/winter items may be limited when ordered in April–August. The estimated timeline may be inaccurate — please confirm with Operations.");
+    notes.push("Autumn/winter item ordered in Apr–Aug: stock may be limited, confirm with Operations.");
   }
   return notes;
 }
@@ -2540,122 +2523,13 @@ function getConfigStatus(rowState) {
 function renderConfigTrail(rowStates) {
   const trail = document.getElementById("config-trail");
   trail.innerHTML = "";
-
-  rowStates.forEach((rs, rowIdx) => {
-    const st = getConfigStatus(rs);
-    if (!st) return;
-
-    if (rowIdx > 0) {
-      const br = document.createElement("div");
-      br.style.cssText = "flex-basis:100%;height:0";
-      trail.appendChild(br);
-    }
-
-    const itemHeading=document.createElement('div');itemHeading.className='trail-item-heading';
-    itemHeading.textContent='Item '+(rowIdx+1)+' · MOQ '+computeRow(rs).moq;
-    trail.appendChild(itemHeading);
-
-    // Item name (bold). When there's no separate color, the item badge
-    // rides along on this same line; otherwise it moves to the color row.
-    const nameRow = document.createElement("div");
-    nameRow.className = "trail-item-name";
-    if (st.colorLabel) {
-      nameRow.textContent = st.itemLabel;
-      trail.appendChild(nameRow);
-      trail.appendChild(makeAttrRow(st.colorLabel, st.itemCustom, "item"));
-    } else {
-      nameRow.classList.add("with-badge");
-      const txt = document.createElement("span");
-      txt.textContent = st.itemLabel;
-      nameRow.appendChild(txt);
-      nameRow.appendChild(makeBadge(st.itemCustom, "item"));
-      trail.appendChild(nameRow);
-    }
-
-    // Technique row
-    if (st.techLabels.length) {
-      trail.appendChild(makeAttrRow(
-        st.techLabels.length === 1 ? st.techLabels[0] : st.techLabels.length + " techniques",
-        st.techCustom, "tech"
-      ));
-    }
-
-    // Result — expandable when custom, so the reason is one click away
-    // right here instead of buried in View details.
-    const resultRow = document.createElement("div");
-    resultRow.className = "trail-result-row";
-    if (st.overallCustom) {
-      const reasons = [];
-      if (st.itemReason) reasons.push(st.itemReason);
-      st.techReasons.forEach(r => { if (!reasons.includes(r)) reasons.push(r); });
-
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "trail-result-toggle";
-      btn.setAttribute("aria-expanded", "false");
-
-      const badge = document.createElement("span");
-      badge.className = "trail-result custom";
-      badge.textContent = "Custom configuration";
-      btn.appendChild(badge);
-
-      let reasonBox = null;
-      if (reasons.length) {
-        const chevron = document.createElement("span");
-        chevron.className = "trail-result-chevron";
-        btn.appendChild(chevron);
-
-        reasonBox = document.createElement("div");
-        reasonBox.className = "trail-result-reason";
-        reasonBox.hidden = true;
-        reasons.forEach(r => {
-          const line = document.createElement("div");
-          line.textContent = "• " + r;
-          reasonBox.appendChild(line);
-        });
-
-        btn.addEventListener("click", () => {
-          const opening = reasonBox.hidden;
-          reasonBox.hidden = !opening;
-          btn.setAttribute("aria-expanded", String(opening));
-          btn.classList.toggle("open", opening);
-        });
-      } else {
-        btn.classList.add("no-reason");
-      }
-
-      resultRow.appendChild(btn);
-      if (reasonBox) resultRow.appendChild(reasonBox);
-    } else {
-      const res = document.createElement("span");
-      res.className = "trail-result instock";
-      res.textContent = "In-stock configuration";
-      resultRow.appendChild(res);
-    }
-    trail.appendChild(resultRow);
+  rowStates.forEach((rs, i) => {
+    if (!getItem(rs.itemId)) return;
+    const el = document.createElement("div");
+    el.className = "item-summary";
+    renderCompact(el, rs, i, null, { plain: true });
+    trail.appendChild(el);
   });
-
-  // kind: "item" → In-stock / Custom   |   "tech" → Normal tech / Custom tech
-  function makeBadge(isCustom, kind) {
-    const badge = document.createElement("span");
-    badge.className = "trail-badge " + (isCustom ? "custom" : "instock");
-    if (kind === "tech") {
-      badge.textContent = isCustom ? "Custom tech" : "Normal tech";
-    } else {
-      badge.textContent = isCustom ? "Custom" : "In-stock";
-    }
-    return badge;
-  }
-  function makeAttrRow(label, isCustom, kind) {
-    const row = document.createElement("div");
-    row.className = "trail-attr-row";
-    const txt = document.createElement("span");
-    txt.className = "trail-attr-text";
-    txt.textContent = label;
-    row.appendChild(txt);
-    row.appendChild(makeBadge(isCustom, kind));
-    return row;
-  }
 }
 
 // ── Render the details panel (progressive disclosure) ─────────
@@ -2733,20 +2607,149 @@ function renderDeliveryTimelines(standard,rush) {
   }
 }
 
+// ── Details disclosure: Based on + Timeline + calculation notes ──
+function setDetailsOpen(open) {
+  const toggle=document.getElementById('details-toggle');
+  document.getElementById('details-panel').hidden=!open;
+  toggle.classList.toggle('open',open);
+  toggle.setAttribute('aria-expanded',String(open));
+  toggle.firstChild.textContent=open?'Hide details ':'View details ';
+}
+
+// ── Compact item cards after Get Answer (single-column / mobile layout) ──
+function itemCards() {
+  return [{card:document.getElementById('primary-card'),row:state},
+    ...extraRows.map(r=>({card:document.getElementById('extra-row-'+r.rowId),row:r.rowState}))]
+    .filter(x=>x.card&&x.row.itemId);
+}
+function joinAnd(a){return a.length<2?(a[0]||''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];}
+function techIsCustom(row,id) {
+  const item=getItem(row.itemId),t=getTech(id);
+  if(!item||!t||item.group==='custom')return false;   // custom products: the item carries Custom
+  if(t.forceCustom||t.turnaroundId)return true;
+  return id==='embroidery'&&row.embWidth==='no';
+}
+function itemNotesFor(row) {
+  const item=getItem(row.itemId);if(!item)return [];
+  if(item.group==='other')return ['Not previously produced: contact Operations to discuss this item.'];
+  const n=[...rowItemNotes(row)];
+  if(state.paymentDate)collectRowNotes(row,state.paymentDate).forEach(x=>n.push(x));   // seasonal stock
+  return [...new Set(n)];
+}
+function renderCompact(el,row,idx,card,opts={}) {
+  const item=getItem(row.itemId);if(!item)return;
+  el.innerHTML='';
+  const mk=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;};
+  const badge=()=>mk('span','trail-badge custom','Custom');
+  const isOther=item.group==='other';
+  const res=isOther?null:computeRow(row);
+
+  // Header: Item n · MOQ x + Edit
+  const top=mk('div','item-compact-top');
+  top.appendChild(mk('span','item-compact-label','Item '+(idx+1)));
+  if(!opts.plain){
+    const edit=mk('button','item-compact-edit','Edit');edit.type='button';
+    edit.addEventListener('click',e=>{e.stopPropagation();expandCard(card);});
+    top.appendChild(edit);
+  }
+  el.appendChild(top);
+  if(res){
+    const stats=mk('div','item-compact-stats');
+    const stat=(k,v,na)=>{const x=mk('span','item-compact-stat');x.appendChild(document.createTextNode(k+' '));const st=mk('strong',na?'is-na':null,v);x.appendChild(st);stats.appendChild(x);};
+    stat('MOQ',res.moq!=null?String(res.moq):'—');
+    stat('Standard',res.stdWeeks+'w');
+    stat('Rush',res.expWeeks!=null?res.expWeeks+'w':'N/A',res.expWeeks==null);
+    el.appendChild(stats);
+  }
+
+  // Body: thumbnail (only when the item has a product photo) + info
+  const body=mk('div','item-compact-body');
+  // Thumbnail from the gallery data: picked colour → same style in white → any colour of that style
+  const cands=[];
+  const photos=(window.MA_GALLERIES||{})[row.itemId];
+  const style=photos&&photos[row.productSelection?row.productSelection.styleIndex:0];
+  if(style){
+    const pick=style.colors.find(c=>c.name===row.productColorName);
+    [pick,style.colors.find(c=>c.key==='white'),...style.colors].forEach(c=>{if(c&&c.source&&!cands.includes(c.source))cands.push(c.source);});
+  }
+  if(opts.plain)cands.length=0;
+  const domSrc=opts.plain?null:card.querySelector('.product-photo-card.is-active .product-style-image img')?.getAttribute('src');
+  if(domSrc&&!cands.includes(domSrc))cands.push(domSrc);
+  if(cands.length){
+    const th=mk('div','item-compact-thumb');const img=document.createElement('img');img.alt=(row.productName||item.label)+(row.productColorName?' — '+row.productColorName:'');
+    let k=0;img.onerror=()=>{k++;if(k<Math.min(cands.length,4))img.src=cands[k];else{img.remove();th.classList.add('is-failed');}};
+    img.src=cands[0];th.appendChild(img);body.appendChild(th);
+  }
+  const info=mk('div','item-compact-info');body.appendChild(info);el.appendChild(body);
+
+  const st=isOther?null:getConfigStatus(row);
+  const itemLevelCustom=item.group==='custom'||!!item.useCustomTurnaround;
+  const nameRow=mk('div','item-compact-row item-compact-name');
+  nameRow.appendChild(mk('span',null,row.productName||item.label));
+  if(st&&itemLevelCustom)nameRow.appendChild(badge());
+  info.appendChild(nameRow);
+  if(isOther)return finish();
+
+  const colorLabels={bw:'Black / White',common:'Common In-Stock',rare:'Other Colors',stripe:'Striped',solid:'Solid Color'};
+  const colorText=row.productColorName||colorLabels[row.color];
+  if(colorText){
+    const r=mk('div','item-compact-row');r.appendChild(mk('span',null,colorText));
+    if(st.itemCustom&&!itemLevelCustom){r.classList.add('is-custom');r.appendChild(badge());}
+    info.appendChild(r);
+  }
+  if(row.withPocket)info.appendChild(mk('div','item-compact-row','With pocket'));
+
+  // Techniques: one per line, Custom badge only on the ones that cause it
+  const techs=[...row.techniqueIds].filter(id=>getTech(id));
+  if(techs.length){
+    const list=mk('div','item-compact-techs');
+    techs.forEach(id=>{
+      const t=getTech(id);
+      const label=id==='embroidery'&&row.embWidth?t.label+(row.embWidth==='yes'?' (under 10 in)':' (over 10 in)'):t.label;
+      const r=mk('div','item-compact-row item-compact-tech');r.appendChild(mk('span',null,label));
+      if(techIsCustom(row,id)){r.classList.add('is-custom');r.appendChild(badge());}
+      list.appendChild(r);
+    });
+    info.appendChild(list);
+  }
+
+  return finish();
+
+  function finish(){
+    itemNotesFor(row).forEach(n=>info.appendChild(mk('p','item-compact-note',n)));
+  }
+}
+function collapseItems() {
+  itemCards().forEach(({card,row},i)=>{
+    let c=card.querySelector(':scope > .item-compact');
+    if(!c){c=document.createElement('div');c.className='item-compact';card.prepend(c);}
+    renderCompact(c,row,i,card);
+    card.classList.add('is-collapsed');
+  });
+}
+function expandCard(card) {
+  card.classList.remove('is-collapsed');
+  card.querySelector(':scope > .item-compact')?.remove();
+  card.scrollIntoView({behavior:'smooth',block:'start'});
+}
+function expandAllItems() {
+  document.querySelectorAll('.extra-row.is-collapsed').forEach(c=>{c.classList.remove('is-collapsed');c.querySelector(':scope > .item-compact')?.remove();});
+}
+function afterAnswer() {
+  collapseItems();
+  if(window.matchMedia('(max-width:960px)').matches) document.querySelector('main').scrollIntoView({behavior:'smooth',block:'start'});
+}
+
 function calculate() {
   const item = getItem(state.itemId);
   if (!item) return;
   if (item.group === "other") { showOtherResult(); return; }
 
   // ── Build notes: primary row + all extra rows ────────────
-  const notes = collectRowNotes(state, state.paymentDate);
-  // Collect notes from extra rows (deduplicate)
-  extraRows.forEach(({ rowState }) => {
-    const rowNotes = collectRowNotes(rowState, state.paymentDate);
-    rowNotes.forEach(n => { if (!notes.includes(n)) notes.push(n); });
-  });
+  // Item-specific notes live on each item (card / Based on); this list is order-level only.
+  const notes = [];
   // Friday warning (global, based on payment date)
-  if (getDOW(state.paymentDate) === 5) { notes.push("Friday payment: please complete payment before 5 PM EST. Payments received after this time are processed as Monday, which may delay arrival by 3–5 days."); }
+  if (getDOW(state.paymentDate) === 5) { notes.push("Friday payment: pay before 5 PM EST, or it's processed Monday (arrival +3–5 days)."); }
 
   // ── Compute primary row ───────────────────────────────────
   const primary = computeRow(state);
@@ -2778,8 +2781,8 @@ function calculate() {
     $expeditedWeeks.textContent = `${maxExp} weeks`;
     $expeditedCard.className = "result-card expedited";
   } else {
-    $expeditedDate.textContent  = "Not available";
-    $expeditedWeeks.textContent = "Expedited not offered for this combination";
+    $expeditedDate.textContent  = "";
+    $expeditedWeeks.textContent = "Not available";
     $expeditedCard.className = "result-card expedited na";
   }
 
@@ -2796,10 +2799,6 @@ function calculate() {
     $moqValue.textContent = "\u2014";
   }
 
-  [state,...extraRows.map(r=>r.rowState)].forEach((rs,i)=>{
-    const label=rs.productName || getItem(rs.itemId).label;
-    [...new Set(rowItemNotes(rs))].forEach(n=>notes.push('Item '+(i+1)+' · '+label+': '+n));
-  });
   renderNotes(notes);
   renderDeliveryTimelines(maxStd,maxExp);
 
@@ -2809,10 +2808,10 @@ function calculate() {
   renderDetails(allRowStates, maxStd, maxExp);
 
   // Collapse details by default on each new answer
-  document.getElementById("details-panel").hidden = true;
-  document.getElementById("details-toggle").classList.remove("open");
+  setDetailsOpen(false);
 
   presentAnswer();
+  afterAnswer();
 }
 
 // ── Patch doReset to clear extra rows ────────────────────────
@@ -2831,12 +2830,7 @@ document.addEventListener("click", () => {
 
 // ── View details toggle ───────────────────────────────────────
 document.getElementById("details-toggle").addEventListener("click", () => {
-  const panel  = document.getElementById("details-panel");
-  const toggle = document.getElementById("details-toggle");
-  const isOpen = !panel.hidden;
-  panel.hidden = isOpen;
-  toggle.classList.toggle("open", !isOpen);
-  toggle.firstChild.textContent = isOpen ? "View details " : "Hide details ";
+  setDetailsOpen(document.getElementById("details-panel").hidden);
 });
 
 // ── Init ──────────────────────────────────────────────────────
@@ -2849,6 +2843,7 @@ syncBtn();
 <script id="product-photo-script">
 (() => {
  const GALLERIES={"mid_blend_hoodie_crewneck": [{"name": "Mid Blend Crewneck", "url": "https://merchpier.com/products/mid-blend-crewneck", "colors": [{"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_white.png?v=1759869983"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_lightgrey.png?v=1759870032"}, {"name": "Ultra Light Grey", "key": "ultra light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_oatash_9ec47005-a48d-4271-9a1d-e9520538f2a3.png?v=1759945063"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_navy.png?v=1759945063"}, {"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_pink.png?v=1759945063"}, {"name": "Cream", "key": "cream", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_cream.png?v=1759945063"}, {"name": "Beige", "key": "beige", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_beige.png?v=1759945063"}, {"name": "Dark Brown", "key": "dark brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_brown.png?v=1759945063", "custom": true}, {"name": "Maroon", "key": "maroon", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_maroon.png?v=1759945063"}, {"name": "Dark Green", "key": "dark green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_green.png?v=1759945063"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/midblendCrewneck_black.png?v=1759945063"}]}, {"name": "Mid Blend Hoodie", "url": "https://merchpier.com/products/mid-blend-fleece-hoodie-set", "colors": [{"name": "Sand", "key": "sand", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/6_e502d17e-e13d-4e5b-9ea8-f6f654a4ce78.png?v=1730410225"}, {"name": "Gray", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MidBlendHoodie_Grey.png?v=1760125696"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MidBlendHoodie_lightgrey.png?v=1760125735"}, {"name": "Brown", "key": "brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/11_0b29dd41-3bdf-4163-9ce4-a61b9371b39e.png?v=1760125735"}, {"name": "Green", "key": "green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MidBlendHoodie_Green.png?v=1760125755"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/1_690d72c8-1f62-4f37-ae81-897e3ca2f216.png?v=1760125755"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/10_08d6fe22-44be-4411-b5c4-ac9928823b51.png?v=1760125755"}, {"name": "Beige", "key": "beige", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/3_d713aa44-b097-4c10-a498-6aa9cf4ee353.png?v=1760125755"}, {"name": "Blue", "key": "blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/4_1c114481-6f23-49f8-ba92-584eb829ba11.png?v=1760125755"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/7_bb6a0559-9837-4e03-87e5-ee3a732440a7.png?v=1760125755"}, {"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/9_73f66f35-90ac-4083-9a07-58bb7be6a2ba.png?v=1760125755"}, {"name": "Butter", "key": "butter", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/butter_e204e62b-92fb-47d9-9ee5-d61628cfc331.png?v=1760125755"}, {"name": "Camouflage", "key": "camouflage", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MidBlendHoodie_camo.png?v=1760125774"}]}, {"name": "Mid Blend Zip-up Hoodie", "url": "https://merchpier.com/products/mid-blend-fleece-zip-up-hoodie", "colors": [{"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/zip-hoodie-navy.png?v=1789941972"}, {"name": "Gray", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/zip-hoodie-heather-grey.png?v=1789941972"}, {"name": "Brown", "key": "brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/zip-hoodie-coffee.png?v=1789941972"}, {"name": "Light Blue", "key": "light blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/zip-hoodie-medium-blue.png?v=1789941972"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/zip-hoodie-white.png?v=1789941971"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/zip-hoodie-black.png?v=1789941972"}]}], "classic_tee_no_pocket": [{"name": "Classic T-Shirt", "url": "https://merchpier.com/products/custom-t-shirt-warm-color", "colors": [{"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_78283710-86fb-44ad-b0ba-1c62413eab6e.png?v=1730317147"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1.png?v=1730316705"}, {"name": "Dark Blue", "key": "dark blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_2.png?v=1730316706"}, {"name": "Sky Blue", "key": "sky blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_3.png?v=1730316707"}, {"name": "Marine Blue", "key": "marine blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_4.png?v=1730316707"}, {"name": "Light Blue", "key": "light blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_5.png?v=1730316706"}, {"name": "Cyan Blue", "key": "cyan blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_6.png?v=1730316706"}, {"name": "Navy Blue", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_7.png?v=1730316706"}, {"name": "Light Green", "key": "light green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_8.png?v=1730316707"}, {"name": "Mint Green", "key": "mint green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_9.png?v=1730316707"}, {"name": "Purple", "key": "purple", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_10.png?v=1730316706"}, {"name": "Light Purple", "key": "light purple", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_11.png?v=1730316707"}, {"name": "Cream", "key": "cream", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_5daf67f8-5afe-437a-9aa5-948f226acf49.png?v=1730319406"}, {"name": "Khaki", "key": "khaki", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_a01ebe08-641f-4e97-ae5f-50d8147693bc.png?v=1730319407"}, {"name": "Dark Khaki", "key": "dark khaki", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_4_9ac022ba-859c-424a-9ff2-0aceee51cb64.png?v=1730319407"}, {"name": "Coco", "key": "coco", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_3_0753bb20-7de3-4353-85ce-6b1c07a068bd.png?v=1730319408"}, {"name": "Brown", "key": "brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_2_abb89133-b74d-4b64-96cf-94e69315abdb.png?v=1730319407"}, {"name": "Olive Green", "key": "olive green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_5_5b17f712-6527-4a58-ba7c-abee342d8b47.png?v=1730319407"}, {"name": "Dark Green", "key": "dark green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_6_9f27b210-1630-446d-b705-6df65ba93946.png?v=1730319407"}, {"name": "Bright Orange", "key": "bright orange", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_7_97df9686-5704-46e2-9a89-63ec05e33af9.png?v=1730319407"}, {"name": "Orange", "key": "orange", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_8_5655b24f-e0de-4dd2-86a2-7c692eaab061.png?v=1730319407"}, {"name": "Bright Yellow", "key": "bright yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_9_c1779dc4-b09f-4aaa-90f5-34141d0b4e87.png?v=1730319407"}, {"name": "Yellow", "key": "yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_10_549ac8f9-3c1d-4cf7-be90-80ead636817d.png?v=1730319407"}, {"name": "Red", "key": "red", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_11_8ed9a0e3-192b-4867-a297-0b1be5efd14c.png?v=1730319406"}, {"name": "Burgendy", "key": "burgendy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_12.png?v=1730319405"}, {"name": "Light Pink", "key": "light pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_13.png?v=1730319406"}, {"name": "Barbie Pink", "key": "barbie pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_14.png?v=1756237334"}, {"name": "Grey", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/classic_grey.png?v=1756237334"}]}, {"name": "Comfort T-shirt", "url": "https://merchpier.com/products/comfort-t-shirt-neutrals", "colors": [{"name": "Gray", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_8f2bfbf8-2874-4a0b-bdff-a6beb61fa828.png?v=1756236669"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_266ba518-0149-4f34-81e1-25090c52c3f6.png?v=1756236669"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_2_32c3b0ff-bb78-4c76-bae7-6c5f3ad7657b.png?v=1756236669"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_3_51236e8d-a9e1-4d3d-98fb-7fc112eb8c3f.png?v=1756236669"}, {"name": "Beige", "key": "beige", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_4_d6f38af5-1916-4c06-94aa-84c98cf5f2b2.png?v=1756236669"}, {"name": "Dark Gray", "key": "dark grey"}, {"name": "Purple", "key": "purple", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_e1faf2b5-713b-44d3-8c50-7e0e85c59347.png?v=1730320392"}, {"name": "Light Green", "key": "light green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_6744dabd-c8b2-4d0c-a4d1-4bc861f8fc6b.png?v=1730320392"}, {"name": "Matcha Green", "key": "matcha green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_2_3af379f4-1020-4a1e-a72e-c3b19ea41123.png?v=1730320392"}, {"name": "Orange", "key": "orange", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_3_c3b97897-c262-4c03-9e1c-12bf6c148de5.png?v=1730320392"}, {"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_4_a6ebf097-00b7-4e21-8657-888883880484.png?v=1730320392"}, {"name": "Yellow", "key": "yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_5_19fa0627-caae-4b56-b0d2-4951f672f816.png?v=1730320392"}, {"name": "Green", "key": "green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_6_2db80f48-b4d1-44cf-ba37-c035588abd4c.png?v=1730320392"}, {"name": "Maroon", "key": "maroon", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_7_81804617-8cdc-4657-9839-0d91ef630573.png?v=1730320392"}, {"name": "Blue", "key": "blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_8_5b7ebc0c-57ba-4001-934d-a7008acb05d7.png?v=1730320392"}, {"name": "Light Blue", "key": "light blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_9_cdb6ed26-8ce3-4804-b39d-105fc382d8c9.png?v=1730320392"}, {"name": "Light Rose Pink", "key": "light rose pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_10_ccff9858-4bf0-4203-9b84-a2be19f184de.png?v=1730320392"}, {"name": "Haze Blue", "key": "haze blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_11_a6b542fc-a437-4d4d-8a72-31fc6c369bd6.png?v=1730320392"}, {"name": "Blizzard Blue", "key": "blizzard blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_12_41911067-c80d-4a74-848a-3b86fa8201bd.png?v=1730320392"}, {"name": "Sand Yellow", "key": "sand yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/37__1_13_ebb9d2e4-ebb2-4416-8615-6bf0a959ae5b.png?v=1730320392"}]}], "vintage_wash_tee": [{"name": "Vintage Wash T-Shirt", "url": "https://merchpier.com/products/custom-vintage-wash-t-shirt", "colors": [{"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/2_d062b0b1-44d6-4efb-9c5a-947e503e9056.png?v=1730322215"}, {"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/3_8b27dc5c-75ad-4ef2-926c-ebbf17daeb0d.png?v=1730322215"}, {"name": "Dark Blue", "key": "dark blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/4_5c91ea92-7d95-49d9-aeeb-51699591da58.png?v=1730322216"}, {"name": "Grey", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/5_70e44ba9-b4a7-47f2-ab53-082bd95ba592.png?v=1730322215"}, {"name": "Purple", "key": "purple", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/6_7e3ec9cc-ec11-43f8-8d8b-cfa7a65b3ba5.png?v=1760737477"}, {"name": "Brown", "key": "brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/7_6d838b4a-ec94-4507-b7b7-27b976a1a248.png?v=1760737477"}, {"name": "Green", "key": "green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/8_f46582ba-eff6-4006-82ce-ff399d151f69.png?v=1760737477"}, {"name": "Cream", "key": "cream", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/cream.png?v=1760737477"}]}], "regular_hoodie_crewneck": [{"name": "Fleece Hoodie", "url": "https://merchpier.com/products/custom-fleece-hoodie-winter-plus", "colors": [{"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/2_2e5b71fe-635a-48aa-8222-a9dc6b88f296.png?v=1730323356"}, {"name": "Dark Grey", "key": "dark grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/3_b4236f09-5bca-43e8-9fa1-edd42d923af2.png?v=1730323356"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/4_94073c2c-50ab-43fc-a26a-0a19d390bf65.png?v=1730323356"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/5_2946650e-7204-4727-902e-f3635671e20d.png?v=1730323356"}, {"name": "Cream", "key": "cream", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/6_6157bf63-f888-433a-afe7-cd1e01c4eaa6.png?v=1730323356"}, {"name": "Light Blue", "key": "light blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/7_f1a2857c-a97b-41d4-b1ec-b756a0b159cb.png?v=1730323356"}, {"name": "Navy Blue", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/8_19ad56d1-d7dd-43ed-8338-c067c31033e5.png?v=1730323356"}, {"name": "Royal Blue", "key": "royal blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/8_09a12aaa-0bda-41a5-88de-6623c99b5565.png?v=1760735210"}, {"name": "Light Green", "key": "light green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/10_9286d21a-a47f-4edd-bf0a-95b5491340ec.png?v=1760735210"}, {"name": "Sage Green", "key": "sage green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/11_4530c9f4-a15e-423a-9d3c-46bcccbc593e.png?v=1760735210"}, {"name": "Forest Green", "key": "forest green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/12_37c55d57-38c5-4c77-9ea0-1ad480ca2ac8.png?v=1760735210"}, {"name": "Red", "key": "red", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/13_b383f43d-b8fb-4ba2-b64c-8dfe50f1c925.png?v=1760735210"}, {"name": "Burgundy", "key": "burgundy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/14_93ee83a7-073f-4748-bb35-32668b9220f1.png?v=1760735210"}, {"name": "Rouge Pink", "key": "rouge pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/15_887c5f28-04da-46a1-8ad3-7b4cb0683ab3.png?v=1760735210"}, {"name": "Light Pink", "key": "light pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/16_cc7b3c44-f497-43ae-956b-8805fa442182.png?v=1760735210"}, {"name": "Yellow", "key": "yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/17_3a0d8511-36a4-4995-a48c-ced5468ec967.png?v=1760735210"}, {"name": "Coral", "key": "coral", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/18_d042dcb6-4d27-4628-b201-a15b0233ed25.png?v=1760735210"}, {"name": "Purple", "key": "purple", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/19_39a6e017-f02e-4010-9900-cc515db11558.png?v=1760735210"}]}, {"name": "Fleece Hoodie (no kangaroo pocket)", "url": "https://merchpier.com/products/fleece-hoodie-no-kangaroo-pocket", "colors": [{"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/1_c80b3088-0255-4c9c-b2ec-9f4298c3327d.png?v=1730755198"}, {"name": "Red", "key": "red", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/2_65729b09-7c1c-4850-8aa5-3ceaac320fd7.png?v=1730755198"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/3_15fa5e15-17b3-4244-adc8-94a476295d94.png?v=1730755198"}, {"name": "Blue", "key": "blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/4_2661985d-ff44-4a3a-85e2-7556c506d6ca.png?v=1730755198"}, {"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/5_7bc65819-cb64-47ac-a2de-3cd080aa454d.png?v=1730755198"}, {"name": "Green", "key": "green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/6_c060ccdc-5cfc-4664-8bbc-bea15f34db9e.png?v=1730755198"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/7_a2adee8e-393d-439d-8d8b-90111f9a4a12.png?v=1730755198"}]}, {"name": "Fleece Crewneck", "url": "https://merchpier.com/products/custom-fleece-crewneck-sweatshirt-winter-plus", "colors": [{"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/2_39d16cbd-d1af-4c84-b66f-2534120b306b.png?v=1730325166"}, {"name": "Dark Grey", "key": "dark grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/4_ff22f64f-5f21-40be-85ea-1ce5dfbbd042.png?v=1730325166"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/3_6a04c884-a8e2-436a-af79-fa13cd8c4c8a.png?v=1730325166"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/1_0e5b2764-ead1-4a51-93e9-625b207c23c3.png?v=1730325166"}, {"name": "Cream", "key": "cream", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/5_ee2a3eb3-8466-468a-a32f-c60843c8a5c9.png?v=1730325166"}, {"name": "Light Blue", "key": "light blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/6_55f4ed04-c179-4a9b-958d-e5bb04256630.png?v=1730325166"}, {"name": "Navy Blue", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/7_df48b4b9-72f7-429e-988f-2cd75981c0cc.png?v=1730325166"}, {"name": "Royal Blue", "key": "royal blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/8_ceac7f73-a2c6-42aa-951b-4c5dda8acf50.png?v=1730325166"}, {"name": "Light Green", "key": "light green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/9_130db084-8090-43de-a437-d094a7ff03f3.png?v=1730325166"}, {"name": "Sage Green", "key": "sage green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/10_d2760317-e439-46ae-9a95-b9655d75b4dc.png?v=1730325166"}, {"name": "Forest Green", "key": "forest green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/11_2adbd22c-d89a-42a9-9291-60073bb3cb12.png?v=1730325166"}, {"name": "Red", "key": "red", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/12_60d161d0-54a9-4cb4-a818-04a36ff89f55.png?v=1730325166"}, {"name": "Burgundy", "key": "burgundy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/13_f8366c82-87ba-4cd6-9fc1-b73006be2808.png?v=1730325166"}, {"name": "Rouge Pink", "key": "rouge pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/14_87f1486e-4a4a-4530-95f5-20f8d5e29866.png?v=1730325166"}, {"name": "Light Pink", "key": "light pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/15_38e1a2c1-ef46-4365-9645-3240b49242f1.png?v=1730325166"}, {"name": "Yellow", "key": "yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/16_808ff360-b38e-4312-abb3-7692d525efcf.png?v=1730325166"}, {"name": "Coral", "key": "coral", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/17_d34ef783-1af3-4631-8e08-70d1666e4bd5.png?v=1730325166"}, {"name": "Purple", "key": "purple", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/18_cc32c5ce-56a3-4049-bdbe-ca45d3a0a30e.png?v=1730325166"}]}], "regular_mid_blend_sweatpants": [{"name": "Mid Blend Straight Leg Sweatpants", "url": "https://merchpier.com/products/mid-blend-straight-leg-sweatpants", "colors": [{"name": "Brown", "key": "brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/11_ee37c527-edb9-45c2-88d8-25b8dd502f1f.png?v=1730410833"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/10_5c9875ba-c926-4dc3-aaab-5c246dacee75.png?v=1730410833"}, {"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/9_376006a0-1b5f-4253-adb2-a85eef31fe98.png?v=1730410833"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/1_ad11f821-6d51-4f42-8207-2e8be19ec6da.png?v=1730410833"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/7_8b042952-bbff-4b49-aa1c-0bf3a8de2600.png?v=1730410833"}, {"name": "Blue", "key": "blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/4_be11453d-02b5-4254-ac73-f8dc8e3e5af5.png?v=1730410833"}, {"name": "Green", "key": "green", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/5_3cfe52ec-92bf-412d-9572-318353d790b5.png?v=1730410833"}, {"name": "Gray", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/2_881a68e3-1f47-47aa-becb-7213bf16e22d.png?v=1730410833"}, {"name": "Beige", "key": "beige", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/3_6c3e8461-a475-4fea-ab20-5760296e6864.png?v=1730410833"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/8_c76f8e0a-04cb-45cf-bb43-75b747e7f354.png?v=1730410833"}, {"name": "Sand", "key": "sand", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/6_54d2a602-deb1-4ebb-a954-4b8f4e255e52.png?v=1730410833"}, {"name": "Camouflage", "key": "camouflage", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/camo_fcc32880-8990-4c2d-8c5b-af8aa47fde0a.png?v=1760127465"}]}, {"name": "Mockneck Matching Sweatpants", "url": "https://merchpier.com/products/mockneck-matching-sweatpants", "colors": [{"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneckmatchingsweatpants_pink.png?v=1759513471"}, {"name": "Butter Yellow", "key": "butter yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneckmatchingsweatpants_butter.png?v=1759513471"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneckmatchingsweatpants_grey.png?v=1759513471"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneckmatchingsweatpants_white.png?v=1759513471"}, {"name": "Beige", "key": "beige", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneckmatchingsweatpants_beige.png?v=1759513471"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneckmatchingsweatpants_navy.png?v=1759513471"}, {"name": "Dark Brown", "key": "dark brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneckmatchingsweatpants_brown.png?v=1759513471", "custom": true}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneckmatchingsweatpants_black.png?v=1759513471"}]}], "tank_group": [{"name": "Classic Tank (incl. Square Neck)", "url": "https://merchpier.com/products/classic-tank-1", "colors": [{"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Classic_Tank_Black.png?v=1795639329"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Classic_Tank_Heather_Gray.png?v=1795639329"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Classic_Tank_White.png?v=1795639329"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Classic_Tank_Navy.png?v=1795639329", "custom": true}, {"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Classic_Tank_Pink.png?v=1795640865", "custom": true}, {"name": "Red", "key": "red", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Classic_Tank_Red.png?v=1795640866", "custom": true}]}, {"name": "High Neck Tank", "url": "https://merchpier.com/products/high-neck-tank-1", "colors": [{"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/High_Neck_Tank_White.png?v=1795563505"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/High_Neck_Tank_Black.png?v=1795563206"}, {"name": "Gray", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/High_Neck_Tank_Gray.png?v=1795563206"}, {"name": "Coffee", "key": "coffee", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/High_Neck_Tank_Coffee.png?v=1795563206"}, {"name": "Light Coffee", "key": "light coffee", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/High_Neck_Tank_Light_Coffee.png?v=1795563206"}]}, {"name": "Thin Strap Tank", "url": "https://merchpier.com/products/custom-thin-strap-tank", "colors": [{"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Strap_Tank_White.png?v=1795564941"}, {"name": "Grey", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Strap_Tank_Heather_Gray_Front_Store_500x720_1966b40f-9709-4ee4-94b6-511e628167b5.png?v=1795565325"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Strap_Tank_Black.png?v=1795564941"}, {"name": "Beige", "key": "beige", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Strap_Tank_Beige.png?v=1795564941", "custom": true}, {"name": "Red", "key": "red", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Strap_Tank_Red.png?v=1795564941", "custom": true}, {"name": "Tiffany Blue", "key": "tiffany blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Strap_Tank_Tiffany_Blue.png?v=1795564941", "custom": true}, {"name": "Blue", "key": "blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Strap_Tank_Blue.png?v=1795564941", "custom": true}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Strap_Tank_Navy.png?v=1795564941", "custom": true}]}], "off_shoulder_tee": [{"name": "Off-Shoulder T-shirt", "url": "https://merchpier.com/products/off-shoulder-t-shirt", "colors": [{"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/OffShoulderTee_white.png?v=1781209928"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/OffShoulderTee_navy.png?v=1781209928"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/OffShoulderTee_black.png?v=1781209928"}, {"name": "Dark Red", "key": "dark red", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/OffShoulderTee_maroon.png?v=1781209928"}, {"name": "Yellow", "key": "yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/OffShoulderTee_yellow.png?v=1781209928"}]}, {"name": "Fitted Off-Shoulder T-shirt", "url": "https://merchpier.com/products/fitted-off-shoulder-t-shirt", "colors": [{"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/FittedOffShoulder_W.png?v=1781214299"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/FittedOffShoulder_Bl.png?v=1781214299"}]}, {"name": "Cropped Off-Shoulder Tee", "url": "https://merchpier.com/products/off-shoulder-crop-top", "colors": [{"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/IMG_7956.png?v=1765216548"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/IMG_7958.png?v=1765216548"}, {"name": "Gray", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/IMG_7957.png?v=1765216551"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Cropped_Off_Shoulder_Tee_Navy.png?v=1795210717"}, {"name": "Burgundy", "key": "burgundy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Cropped_Off_Shoulder_Tee_Burgundy.png?v=1795210717"}]}, {"name": "Oversized Off Shoulder Tee", "url": "https://merchpier.com/products/oversized-off-shoulder-tee", "colors": [{"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Oversized_Off_Shoulder_Tee_White.png?v=1795207601"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Oversized_Off_Shoulder_Tee_Navy.png?v=1795207601"}, {"name": "Burgundy", "key": "burgundy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Oversized_Off_Shoulder_Tee_Burgundy.png?v=1795207601"}, {"name": "Gray", "key": "grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Oversized_Off_Shoulder_Tee_Gray.png?v=1795207601"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Oversized_Off_Shoulder_Tee_Black.png?v=1795207601"}]}], "mock_neck": [{"name": "Mockneck", "url": "https://merchpier.com/products/mockneck", "colors": [{"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_pink.png?v=1759428737"}, {"name": "Butter Yellow", "key": "butter yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_butter.png?v=1759428737"}, {"name": "Baby Blue", "key": "baby blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_babyblue.png?v=1780696248"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_navy.png?v=1759428737"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_grey.png?v=1759428737"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_white_5ef596ef-c204-4264-b5ec-a5c31f3919d4.png?v=1759428737"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_black.png?v=1759428737"}, {"name": "Beige", "key": "beige", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_beige.png?v=1759428737", "custom": true}, {"name": "Dark Brown", "key": "dark brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_brown.png?v=1759428737", "custom": true}, {"name": "Lavender", "key": "lavender", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/Mockneck_Purple.png?v=1795642094"}]}], "mock_neck_shorts": [{"name": "Mockneck Matching Sweatshorts", "url": "https://merchpier.com/products/mockneck-matching-sweatshorts", "colors": [{"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_pink.png?v=1759861381"}, {"name": "Butter Yellow", "key": "butter yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_butter.png?v=1759861429"}, {"name": "Baby Blue", "key": "baby blue", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_pink_15972339-4de4-4626-8b9d-5b341aca2d8d.png?v=1780695894"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_navy.png?v=1759861429"}, {"name": "Light Grey", "key": "light grey", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_grey.png?v=1759861429"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_white.png?v=1759861429"}, {"name": "Black", "key": "black", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_black.png?v=1759861429"}, {"name": "Beige", "key": "beige", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_cream.png?v=1759861429", "custom": true}, {"name": "Dark Brown", "key": "dark brown", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_brown.png?v=1759861429", "custom": true}]}, {"name": "Mid Blend Shorts", "url": "https://merchpier.com/products/mid-blend-shorts", "colors": [{"name": "Cream", "key": "cream", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_cream_f0747bf5-44dd-486c-bd8d-530bbd6dfda6.png?v=1760733640"}, {"name": "Navy", "key": "navy", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_navy_3c1fe062-5c3b-4ccc-907c-fb0b8d907322.png?v=1760733640"}, {"name": "Butter Yellow", "key": "butter yellow", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_butter_9f3b5e2c-cb1f-4412-b5d9-e4aadaaa6e6e.png?v=1760733640"}, {"name": "Pink", "key": "pink", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_pink_5ee6b873-beac-4614-b4bf-cb33a8b063e4.png?v=1760733623"}, {"name": "White", "key": "white", "source": "https://cdn.shopify.com/s/files/1/0710/7877/3020/files/MockneckShorts_white_18443b2c-0cbc-493b-81eb-6a5393e1ca44.png?v=1760733622"}]}]};
+ window.MA_GALLERIES=GALLERIES;
  const BW_ONLY_COMMON={"tank_group": true, "off_shoulder_tee": true, "mock_neck": true, "mock_neck_shorts": true};
  const POCKET_TOGGLE={"classic_tee_no_pocket": true, "vintage_wash_tee": true};
  const commonOrder=['white','black','navy','grey','light grey','cream','beige'];
@@ -2909,7 +2904,7 @@ syncBtn();
     const viewport=document.createElement('span');viewport.className='product-style-image';
     const img=document.createElement('img');viewport.appendChild(img);
     const expand=document.createElement('button');expand.type='button';expand.className='product-style-expand';expand.setAttribute('aria-label','Enlarge '+photo.name);expand.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>';
-    const name=document.createElement('a');name.className='product-style-name';name.textContent=photo.name+' ↗';name.target='_blank';name.rel='noopener noreferrer';
+    const name=document.createElement('a');name.className='product-style-name';name.innerHTML='<span class="psn-name"></span><span class="psn-view">View ↗</span>';name.querySelector('.psn-name').textContent=photo.name;name.target='_blank';name.rel='noopener noreferrer';
     button.append(viewport,expand);figure.append(button,name);grid.appendChild(figure);
     button.addEventListener('click',()=>{if(activeIndex!==index){activeIndex=index;applyChoice();renderAll();}});
     expand.addEventListener('click',e=>{
@@ -2923,6 +2918,7 @@ syncBtn();
    // Mobile carousel: each card gets a "Selected style" badge and, when active,
    // hosts the shared color panel directly inside it so style + color choice
    // happen on the same swiped-to card. Hidden on desktop via CSS.
+   var lockUntil=0;
    const mobileGalleryQuery=window.matchMedia('(max-width:700px)');
    const dots=document.createElement('div');dots.className='product-gallery-dots';dots.setAttribute('aria-hidden','true');
    const dotEls=photos.map((photo,index)=>{
@@ -2953,6 +2949,7 @@ syncBtn();
     if(mobileGalleryQuery.matches){
      const activeFigure=entries[activeIndex].figure;
      const activeBtn=activeFigure.querySelector('.product-style-select');
+     lockUntil=Date.now()+500;
      activeFigure.scrollIntoView&&grid.scrollTo&&grid.scrollTo({left:activeFigure.offsetLeft-(grid.clientWidth-activeFigure.offsetWidth)/2,behavior:'smooth'});
     }
    }
@@ -2965,7 +2962,34 @@ syncBtn();
      gallery.insertBefore(panel, techArea||null);
     }
    }
-   mobileGalleryQuery.addEventListener('change',()=>{placePanel();renderSecondaryPanels();});
+   mobileGalleryQuery.addEventListener('change',()=>{placePanel();renderSecondaryPanels();paintFocus();});
+   // Centre-focused carousel (phone): the card in the middle is the selected style.
+   var raf=0,settle=0;lockUntil=0;
+   function paintFocus(){
+    entries.forEach(en=>{
+     if(!mobileGalleryQuery.matches){en.figure.style.removeProperty('--focus');return;}
+     const g=grid.getBoundingClientRect(),r=en.figure.getBoundingClientRect();
+     const d=Math.min(1,Math.abs((r.left+r.width/2)-(g.left+g.width/2))/r.width);
+     en.figure.style.setProperty('--focus',(1-d).toFixed(3));
+    });
+   }
+   function centredIndex(){
+    const g=grid.getBoundingClientRect(),c=g.left+g.width/2;let best=activeIndex,bd=1e9;
+    entries.forEach((en,i)=>{const r=en.figure.getBoundingClientRect();const d=Math.abs(r.left+r.width/2-c);if(d<bd){bd=d;best=i;}});
+    return best;
+   }
+   grid.addEventListener('scroll',()=>{
+    if(!mobileGalleryQuery.matches)return;
+    cancelAnimationFrame(raf);raf=requestAnimationFrame(paintFocus);
+    clearTimeout(settle);
+    settle=setTimeout(()=>{
+     if(Date.now()<lockUntil)return;
+     const i=centredIndex();
+     if(i!==activeIndex){activeIndex=i;applyChoice();lockUntil=Date.now()+500;renderAll();}
+    },140);
+   },{passive:true});
+   window.addEventListener('resize',paintFocus);
+   requestAnimationFrame(paintFocus);
    function renderSecondaryPanels(){
     entries.forEach((entry,index)=>{
      if(!mobileGalleryQuery.matches||index===activeIndex){
@@ -3050,11 +3074,15 @@ syncBtn();
    applyChoice();
    renderAll();
    if(POCKET_TOGGLE[select.value]){
-    const pk=document.createElement('label');pk.className='pocket-toggle';
-    const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!row.withPocket;
-    const tx=document.createElement('span');tx.textContent='With pocket';
-    pk.append(cb,tx);heading.after(pk);
-    cb.addEventListener('change',()=>{row.withPocket=cb.checked;syncProductRow(card,row);});
+    const boxes=[];
+    entries.forEach(en=>{
+     const pk=document.createElement('label');pk.className='pocket-toggle product-pocket';
+     const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!row.withPocket;
+     const tx=document.createElement('span');tx.textContent='With pocket';
+     pk.append(cb,tx);en.name.after(pk);boxes.push(cb);
+     pk.addEventListener('click',e=>e.stopPropagation());
+     cb.addEventListener('change',()=>{row.withPocket=cb.checked;boxes.forEach(b=>{b.checked=cb.checked;});syncProductRow(card,row);});
+    });
    }
    select.closest('.field-group').appendChild(gallery);
    // Move the existing controls, preserving handlers, state and calculation logic.
@@ -3241,6 +3269,265 @@ select, input[type="date"], .tech-trigger, .tech-option, .color-label, .product-
 .result-card-head{align-items:flex-start}
 .result-card-label{flex:none;white-space:nowrap}
 .result-card-weeks{min-width:0;text-align:right;line-height:1.35}
+</style>
+<style id="v14-compact-answer">
+/* Answer: dates, MOQ, notes by default; Based on + Timeline + calc notes behind Details */
+#results .answer-block:has(.result-cards){order:1}
+#results .answer-block:has(.moq-row){order:2}
+#notes-area{order:3}
+#details-toggle{order:4}
+#based-on-block{order:5}
+#details-panel{order:7}
+.timeline-group{border:1px solid var(--border);border-radius:10px;padding:4px 14px;background:#fff}
+.timeline-group+.timeline-group{margin-top:8px}
+.timeline-group-title{font-size:12px;font-weight:700;padding:9px 0 6px;border-bottom:1px solid var(--border)}
+.timeline-group p{font-size:12px;color:var(--text-sub);padding:8px 0}
+
+/* Compact item cards — only in the single-column layout */
+.item-compact{display:none}
+@media(max-width:960px){
+  .extra-row.is-collapsed{padding:14px 16px;gap:0;cursor:default}
+  .extra-row.is-collapsed > :not(.item-compact){display:none !important}
+  .extra-row.is-collapsed > .item-compact{display:flex;flex-direction:column;gap:4px}
+}
+.item-compact-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.item-compact-label{font-size:11px;font-weight:600;color:var(--text-sub);letter-spacing:.2px}
+.item-compact-edit{min-height:32px;padding:4px 14px;border:1px solid #8f8f97;border-radius:6px;background:#fff;color:var(--text);font-size:12px;font-weight:600;cursor:pointer}
+.item-compact-edit:hover{border-color:var(--accent);color:var(--accent)}
+.item-compact-name{font-size:15px;font-weight:700;line-height:1.35}
+.item-compact-meta{font-size:12px;color:var(--text-sub);line-height:1.5}
+.item-compact .inline-notes{margin-top:8px}
+</style>
+<style id="v15-compact-card">
+/* Desktop: Based on visible as in v1.3 (order after MOQ). Mobile: it lives on the item cards. */
+#based-on-block{order:3}
+#notes-area{order:4}
+#details-toggle{order:5}
+@media(max-width:960px){ #based-on-block{display:none !important} }
+
+.item-compact-label{font-size:10.5px;font-weight:700;color:#75757b;text-transform:uppercase;letter-spacing:.4px}
+.item-compact-body{display:flex;gap:14px;align-items:flex-start;margin-top:6px}
+:root{--thumb-w:100px}
+.item-compact-thumb{flex:0 0 var(--thumb-w);width:var(--thumb-w);height:calc(var(--thumb-w) * 1.2);border-radius:8px;background:#fafaf9;border:1px solid var(--border);overflow:hidden;display:flex;align-items:center;justify-content:center}
+.item-compact-thumb img{width:100%;height:100%;object-fit:contain}
+.item-compact-thumb.is-failed{background:repeating-linear-gradient(45deg,#f3f3f2 0 6px,#fafaf9 6px 12px)}
+.item-compact-info{flex:1;min-width:0;display:flex;flex-direction:column}
+.item-compact-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--text-sub);line-height:1.4;padding:3px 0}
+.item-compact-row .trail-badge{margin-left:0;flex:0 0 auto}
+.item-compact-row.item-compact-name{font-size:15px;font-weight:700;color:var(--text);padding:0 0 4px}
+.item-compact-techs{margin-top:4px;padding-top:4px;border-top:1px solid #eeeeef}
+.item-compact-tech{font-size:12.5px}
+.item-compact-row.is-custom{color:var(--text)}
+.item-compact-details{margin-top:8px}
+.item-compact-details-box{margin-top:6px;padding:10px 12px;background:#fafafa;border-radius:8px}
+.item-compact-cause{font-size:12px;line-height:1.55;color:#d52264;margin:0 0 6px}
+.item-compact-leadtimes .details-line{padding:3px 0;font-size:12px;flex-wrap:nowrap}
+.item-compact-config{margin-top:8px}
+.item-compact > div:last-child.inline-notes{margin-top:12px}
+</style>
+<style id="v17">
+/* Compact card */
+.item-compact-stats{display:flex;flex-wrap:wrap;align-items:center;gap:0;margin-top:2px;font-size:12px;color:var(--text-sub)}
+.item-compact-stat{display:inline-flex;align-items:baseline;gap:4px;white-space:nowrap}
+.item-compact-stat strong{color:var(--accent);font-weight:700}
+.item-compact-stat strong.is-na{color:var(--text-sub);font-weight:600}
+.item-compact-stat+.item-compact-stat::before{content:"";display:inline-block;width:1px;height:12px;background:var(--border);margin:0 10px;align-self:center}
+.item-compact-row.is-custom{color:var(--text)}
+.item-compact-note{margin:8px 0 0;font-size:12px;line-height:1.55;color:#d52264}
+.item-compact-note+.item-compact-note{margin-top:8px}
+
+/* Style card name: desktop "Name ↗", phone "Name ........ View ↗" on top */
+.product-style-name .psn-view{display:none}
+.product-style-name .psn-name::after{content:" ↗"}
+
+@media(max-width:700px){
+  .product-gallery-dots{display:none !important}
+  .product-gallery-grid{position:relative}
+  .product-photo-card{--focus:1;transform:scale(calc(.9 + .1 * var(--focus)));opacity:calc(.45 + .55 * var(--focus));
+    transform-origin:center top;transition:border-color .15s}
+  .product-style-name{order:-1;display:flex;justify-content:space-between;align-items:baseline;gap:10px;
+    padding:14px 16px 0;font-size:14px;pointer-events:none;text-decoration:none !important;color:var(--text) !important}
+  .product-style-name .psn-name::after{content:none}
+  .product-style-name .psn-view{display:inline;flex:none;font-size:12px;font-weight:600;color:var(--text-sub);pointer-events:auto}
+  .product-style-name .psn-view:hover{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+  .product-style-select{padding-top:8px}
+  /* bigger, easier-to-tap colour swatches and options */
+  .product-swatches{gap:2px}
+  .product-swatch{width:36px;height:36px;padding:3px}
+  .product-swatch-dot{width:24px;height:24px}
+  .product-special-option{min-height:48px;font-size:12px}
+}
+</style>
+<style id="v18-style-card">
+/* Phone style card: one 16px inset for everything, equal top/bottom space, bigger photo, no enlarge button */
+@media(max-width:700px){
+  .product-photo-card{--inset:16px;--style-img-h:230px;--style-img-zoom:1.3}
+  .product-style-name{padding:var(--inset) var(--inset) 0 !important}
+  .product-style-select{padding:8px 0 0 !important}
+  .product-style-expand{display:none !important}
+  .product-style-image{height:var(--style-img-h) !important;width:100%;overflow:hidden}
+  .product-style-image img{transform:scale(var(--style-img-zoom)) !important}
+  .product-photo-card .product-color-panel{padding:var(--inset) !important;margin-top:var(--inset) !important}
+  .product-color-heading{margin-bottom:12px}
+  .product-swatch-group,.product-swatch-title{margin-left:0;padding-left:0}
+  .product-swatches{margin-left:-6px}   /* dots line up with the text edge */
+  .product-special-options{margin-top:16px !important;gap:8px}
+  .product-gallery-grid{align-items:flex-start !important}
+  .product-photo-card .product-color-panel{padding-bottom:calc(var(--inset) + 4px) !important}
+  .product-style-name{line-height:1.2}
+  .product-special-option{padding:6px 4px !important;white-space:nowrap}
+}
+</style>
+<style id="v19-based-on">
+.item-summary{display:flex;flex-direction:column;gap:4px}
+.item-summary + .item-summary{margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}
+.item-summary .item-compact-body{margin-top:4px}
+.item-summary .item-compact-top{min-height:0}
+</style>
+<style id="v110">
+/* step circles: always grey with a darker grey number */
+.step{background:#ececeb !important;color:#6b6b6c !important}
+/* item notes: leading asterisk with a hanging indent */
+.item-compact-note{position:relative;padding-left:10px}
+.item-compact-note::before{content:"*";position:absolute;left:0;top:0}
+/* Rush not available */
+.result-card.na{opacity:1}
+.result-card.na .result-card-date{display:none}
+.result-card.expedited.na .result-card-label{color:#77777d;background:#eeeeec}
+.result-card.na .result-card-weeks{color:#9a9aa0}
+</style>
+<script id="v112-mobile-card-actions">
+// Phone: "Done" collapses a card opened with Edit; swipe a collapsed card left to reveal Delete.
+(()=>{
+ const mq=window.matchMedia('(max-width:960px)');
+ const W=88;
+ const rowFor=card=>card.id==='primary-card'?state:extraRows.find(r=>'extra-row-'+r.rowId===card.id)?.rowState;
+ const rowReady=row=>row===state?(getItem(state.itemId)?.group==='other'||isRowReady(state)):isRowReady(row);
+
+ function ensureDone(card){
+  const h=card.querySelector(':scope > .extra-row-header');
+  if(!h||h.querySelector('.card-done-btn'))return;
+  const b=document.createElement('button');b.type='button';b.className='card-done-btn';b.setAttribute('aria-label','Collapse item');b.title='Collapse';
+  b.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 15 12 9 18 15"/></svg>';
+  b.addEventListener('click',e=>{e.stopPropagation();if(!b.disabled)collapseOne(card);});
+  h.appendChild(b);
+ }
+ function collapseOne(card){
+  const cards=itemCards(),i=cards.findIndex(x=>x.card===card);if(i<0)return;
+  let c=card.querySelector(':scope > .item-compact');
+  if(!c){c=document.createElement('div');c.className='item-compact';card.prepend(c);}
+  renderCompact(c,cards[i].row,i,card);
+  card.classList.add('is-collapsed');card.classList.remove('is-editing');
+  attachSwipe(card);
+  card.scrollIntoView({behavior:'smooth',block:'start'});
+ }
+ function syncDone(){
+  document.querySelectorAll('.extra-row.is-editing').forEach(card=>{
+   const b=card.querySelector('.card-done-btn'),row=rowFor(card);if(b&&row)b.disabled=!rowReady(row);
+  });
+ }
+ function refreshCompacts(){
+  itemCards().forEach(({card,row},i)=>{
+   if(!card.classList.contains('is-collapsed'))return;
+   const c=card.querySelector(':scope > .item-compact');if(!c)return;
+   c.style.transform='';c._open=false;const d=card.querySelector(':scope > .card-swipe-delete');if(d)d.style.width='';renderCompact(c,row,i,card);
+  });
+ }
+ function deleteCard(card){
+  if(itemCards().length<2)return;
+  if(card.id==='primary-card'){document.getElementById('primary-remove-btn').click();}
+  else card.querySelector('.remove-row-btn')?.click();
+  refreshCompacts();syncAnswerStatus();
+ }
+ function attachSwipe(card){
+  const c=card.querySelector(':scope > .item-compact');if(!c||c._swipe)return;c._swipe=true;
+  let del=card.querySelector(':scope > .card-swipe-delete');
+  if(!del){
+   del=document.createElement('button');del.type='button';del.className='card-swipe-delete';del.textContent='Delete';
+   del.addEventListener('click',e=>{e.stopPropagation();deleteCard(card);});
+   card.appendChild(del);
+  }
+  let x0=null,y0=0,dx=0,drag=null,moved=false;
+  const set=(v,anim)=>{
+   const t=anim?'transform .2s ease, width .2s ease':'none';
+   c.style.transition=t;del.style.transition=t;
+   c.style.transform=v?`translateX(${v}px)`:'';
+   del.style.width=Math.max(W,-v)+'px';
+  };
+  c.addEventListener('pointerdown',e=>{
+   if(!mq.matches||itemCards().length<2||e.target.closest('button'))return;
+   x0=e.clientX;y0=e.clientY;dx=c._open?-W:0;drag=null;moved=false;
+  });
+  c.addEventListener('pointermove',e=>{
+   if(x0===null)return;
+   const mx=e.clientX-x0,my=e.clientY-y0;
+   if(drag===null){if(Math.abs(mx)<8&&Math.abs(my)<8)return;drag=Math.abs(mx)>Math.abs(my);if(drag)c.setPointerCapture(e.pointerId);}
+   if(!drag)return;moved=true;
+   const full=card.clientWidth;
+   dx=Math.max(-full,Math.min(0,(c._open?-W:0)+mx));set(dx,false);
+   card.classList.toggle('swipe-armed',-dx>full*0.5);
+  });
+  const end=()=>{
+   if(x0===null)return;x0=null;
+   if(drag){
+    const full=card.clientWidth;
+    card.classList.remove('swipe-armed');
+    if(-dx>full*0.5){ set(-full,true); setTimeout(()=>deleteCard(card),200); return; }   // swiped all the way: delete
+    c._open=dx<-W/2;set(c._open?-W:0,true);
+   }
+   else if(c._open&&!moved){c._open=false;set(0,true);}
+  };
+  c.addEventListener('pointerup',end);c.addEventListener('pointercancel',end);
+ }
+
+ // hook into the existing flow
+ const origExpand=expandCard;
+ window.expandCard=function(card){origExpand(card);card.classList.add('is-editing');ensureDone(card);syncDone();};
+ const origCollapse=collapseItems;
+ window.collapseItems=function(){
+  origCollapse();
+  document.querySelectorAll('.extra-row.is-editing').forEach(c=>c.classList.remove('is-editing'));
+  itemCards().forEach(({card})=>attachSwipe(card));
+ };
+ const origExpandAll=expandAllItems;
+ window.expandAllItems=function(){origExpandAll();document.querySelectorAll('.extra-row.is-editing').forEach(c=>c.classList.remove('is-editing'));};
+ const origStatus=syncAnswerStatus;
+ window.syncAnswerStatus=function(){origStatus();syncDone();};
+ // cards already collapsed by the preview autofill
+ itemCards().forEach(({card})=>{if(card.classList.contains('is-collapsed'))attachSwipe(card);});
+})();
+</script>
+<style id="v112">
+/* Style card header (desktop + phone): name top-left, View ↗ right, pocket under the name; no enlarge icon */
+.product-photo-card{display:flex;flex-direction:column}
+.product-style-name{order:-1;display:flex !important;justify-content:space-between;align-items:baseline;gap:10px;
+  padding:14px 16px 0 !important;line-height:1.2;pointer-events:none;text-decoration:none !important;color:var(--text) !important}
+.product-style-name .psn-name::after{content:none !important}
+.product-style-name .psn-view{display:inline !important;flex:none;font-size:11.5px;font-weight:600;color:var(--text-sub);pointer-events:auto}
+.product-style-name .psn-view:hover{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.product-style-expand{display:none !important}
+.product-style-select{padding-top:8px !important}
+.pocket-toggle.product-pocket{order:-1;margin:10px 16px 0;display:flex}
+
+/* Phone: Done replaces the remove ✕ while editing; swipe-to-delete on collapsed cards */
+.card-done-btn,.card-swipe-delete{display:none}
+@media(max-width:960px){
+  .extra-row.is-editing .remove-row-btn{display:none !important}
+  .extra-row.is-editing .card-done-btn{display:inline-flex;align-items:center;margin-left:auto;min-height:32px;padding:4px 14px;
+    border:1px solid #8f8f97;border-radius:6px;background:#fff;color:var(--text);font-size:12px;font-weight:600;cursor:pointer}
+  .extra-row.is-editing .card-done-btn:disabled{color:#9a9aa0;border-color:#d9d9df;cursor:not-allowed}
+  .extra-row.is-collapsed{position:relative;overflow:hidden}
+  .extra-row.is-collapsed > .item-compact{position:relative;z-index:1;background:#fff;margin:-14px -16px;padding:14px 16px;touch-action:pan-y}
+  .extra-row.is-collapsed > .card-swipe-delete{display:flex !important;position:absolute;top:0;right:0;bottom:0;width:88px;
+    align-items:center;justify-content:center;border:0;background:#d52264;color:#fff;font-size:13px;font-weight:600;cursor:pointer}
+}
+</style>
+<style id="v113">
+@media(max-width:960px){
+  .extra-row.is-editing .card-done-btn{width:34px;height:34px;min-height:0;padding:0;justify-content:center;color:var(--text)}
+  .extra-row.is-collapsed > .card-swipe-delete{justify-content:flex-end;padding-right:24px;box-sizing:border-box}
+  .extra-row.swipe-armed > .card-swipe-delete{background:#b5124e}
+}
 </style>
 </body>
 </html>
