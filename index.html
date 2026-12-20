@@ -941,7 +941,7 @@ select { padding-right:30px; }
         <span class="results-title">Delivery &amp; MOQ</span>
         <button id="reset-btn" class="reset-btn">Start over</button>
       </div>
-      <button type="button" id="order-alert" class="order-alert" hidden></button>
+      <div id="check-box" class="check-box" hidden></div>
 
       <!-- BASED ON — configuration trail -->
       <div class="answer-block" id="based-on-block">
@@ -2285,6 +2285,7 @@ function showOtherResult() {
   renderNotes([]);
   presentAnswer();
   afterAnswer();
+  renderCheckBox([{ rowState: state }], []);
 }
 
 // ── Multi-select: resolve winning turnaround ──────────────────
@@ -2655,7 +2656,7 @@ function renderDetails(rowResults, stdWeeks, expWeeks, orderNotes) {
       internal.push(rowResults.length > 1 ? "Item " + (i + 1) + " \u00b7 " + t : t));
   });
   const uniqueInternal = [...new Set(internal)];
-  if (uniqueInternal.length) {
+  if (false) {
     const box = document.createElement("div");
     box.className = "details-internal";
     const h = document.createElement("div");
@@ -2727,6 +2728,7 @@ function renderDeliveryTimelines(standard,rush) {
 
 // ── Details disclosure: Based on + Timeline + calculation notes ──
 function setDetailsOpen(open) {
+  open = true;   // v1.22: the customer message is always shown
   const toggle=document.getElementById('details-toggle');
   document.getElementById('details-panel').hidden=!open;
   toggle.classList.toggle('open',open);
@@ -2932,35 +2934,34 @@ function calculate() {
 
   presentAnswer();
   afterAnswer();
-  renderOrderAlert(rowResults);
+  renderCheckBox(rowResults, notes);
 }
 
-// Points sales who jump straight to Delivery & MOQ back to Your order.
-function renderOrderAlert(rowResults) {
-  const el = document.getElementById("order-alert");
-  const multi = rowResults.length > 1;
-  const parts = [];
+// Check before sending: order-level notes first, then one group per item that has notes.
+function renderCheckBox(rowResults, orderNotes) {
+  const box = document.getElementById("check-box");
+  box.innerHTML = "";
+  const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  const groups = [];
+  if (orderNotes && orderNotes.length) groups.push({ title: "Order", notes: [...new Set(orderNotes)] });
   rowResults.forEach(({ rowState }, i) => {
-    const st = getConfigStatus(rowState);
-    const custom = !!(st && st.overallCustom);
-    const n = itemNotesFor(rowState).length;
-    if (!custom && !n) return;
-    const name = multi ? "Item " + (i + 1) : "This item";
-    const bits = [];
-    if (custom) bits.push(name + " is a custom order");
-    if (n) bits.push((custom ? "" : name + " has ") + n + " note" + (n > 1 ? "s" : ""));
-    parts.push(bits.join(" · "));
+    const n = itemNotesFor(rowState);
+    if (!n.length) return;
+    const item = getItem(rowState.itemId);
+    groups.push({ title: "Item " + (i + 1) + " · " + (rowState.productName || (item ? item.label : "")), notes: n });
   });
-  if (!parts.length) { el.hidden = true; el.textContent = ""; return; }
-  el.innerHTML = "";
-  const t = document.createElement("span"); t.className = "order-alert-text"; t.textContent = parts.join("; ");
-  const a = document.createElement("span"); a.className = "order-alert-link"; a.textContent = "See Your order ↑";
-  el.append(t, a);
-  el.hidden = false;
+  if (!groups.length) { box.hidden = true; return; }
+  box.appendChild(mk("div", "check-box-title", "Check before sending"));
+  groups.forEach(g => {
+    const grp = mk("div", "check-box-group");
+    grp.appendChild(mk("div", "check-box-item", g.title));
+    const ul = mk("ul", "check-box-list");
+    g.notes.forEach(t => ul.appendChild(mk("li", null, t)));
+    grp.appendChild(ul);
+    box.appendChild(grp);
+  });
+  box.hidden = false;
 }
-document.getElementById("order-alert").addEventListener("click", () => {
-  document.getElementById("order-title").scrollIntoView({ behavior: "smooth", block: "start" });
-});
 
 // ── Patch doReset to clear extra rows ────────────────────────
 document.getElementById("reset-btn").addEventListener("click", () => {
@@ -3838,10 +3839,28 @@ input[type="date"]:focus:not(:focus-visible){
   title.hidden=!answered;
   btn.hidden=!(answered||state.itemId);
   if(btn.hidden)disarm();
-  if(!answered){var a=document.getElementById('order-alert');a.hidden=true;}
+  if(!answered){var a=document.getElementById('check-box');a.hidden=true;}
  };
  window.maSyncOrderChrome();
 })();
 </script>
+<style id="v122">
+/* Check before sending: top of the answer, brand pink */
+#results #check-box{order:0}
+.check-box:not([hidden]){display:block;padding:12px 14px;background:var(--brand-soft);border:1px solid #ecc5d4;border-radius:8px}
+.check-box-title{font-size:10.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:#d52264;margin-bottom:8px}
+.check-box-group+.check-box-group{margin-top:10px;padding-top:10px;border-top:1px solid #f0d6df}
+.check-box-item{font-size:12.5px;font-weight:700;color:#aa1c50;line-height:1.4}
+.check-box-list{list-style:none;margin:4px 0 0;padding:0}
+.check-box-list li{position:relative;padding-left:12px;font-size:12.5px;line-height:1.55;color:#6e1d3a}
+.check-box-list li+li{margin-top:3px}
+.check-box-list li::before{content:"•";position:absolute;left:0;top:0;color:#d52264}
+/* Order-level notes now live in the box above */
+#notes-area{display:none !important}
+/* Message to customer: always open, no toggle, no extra panel chrome */
+#details-toggle{display:none !important}
+#details-panel{background:transparent !important;padding:0 !important;border:0 !important}
+#details-panel:empty{display:none}
+</style>
 </body>
 </html>
