@@ -804,6 +804,8 @@ select { padding-right:30px; }
   <main>
     <div class="input-workspace">
 
+    <h2 id="order-title" class="order-title" hidden>Your order</h2>
+
     <!-- ITEM 1 CARD -->
     <div class="extra-row" id="primary-card">
       <div class="extra-row-header">
@@ -924,20 +926,22 @@ select { padding-right:30px; }
 
     <!-- Calculate Button -->
     <div id="calculate-wrap">
-      <button id="calculate-btn" disabled>Get Answer</button>
+      <button id="calculate-btn" disabled>Check Order</button>
+      <button type="button" id="start-over-btn" class="start-over-btn" hidden>Start over</button>
     </div>
 
     </div>
 
     <!-- Results -->
     <aside id="answer-workspace" aria-label="Answer">
-      <div id="answer-empty"><h2>Your Answer</h2><p>Complete the options, then click Get Answer.</p></div>
-      <p id="answer-stale" role="status" hidden>Options changed · Update answer</p>
+      <div id="answer-empty"><h2>Delivery &amp; MOQ</h2><p>Complete the options, then click Check Order.</p></div>
+      <p id="answer-stale" role="status" hidden>Options changed · Re-check order</p>
     <section id="results" hidden>
       <div class="results-header">
-        <span class="results-title">Your Answer</span>
-        <button id="reset-btn" class="reset-btn">Reset</button>
+        <span class="results-title">Delivery &amp; MOQ</span>
+        <button id="reset-btn" class="reset-btn">Start over</button>
       </div>
+      <button type="button" id="order-alert" class="order-alert" hidden></button>
 
       <!-- BASED ON — configuration trail -->
       <div class="answer-block" id="based-on-block">
@@ -964,6 +968,7 @@ select { padding-right:30px; }
             <div class="result-card-date" id="expedited-date">—</div>
           </div>
         </div>
+        <p class="delivery-foot">Whole weeks count as calendar days; a weekend arrival moves to Monday. Half-weeks skip weekends.</p>
       </div>
 
       <!-- MOQ -->
@@ -982,7 +987,7 @@ select { padding-right:30px; }
 
       <!-- VIEW DETAILS — progressive disclosure -->
       <button type="button" class="details-toggle" id="details-toggle">
-        View details <span class="details-arrow">→</span>
+        Details &amp; message <span class="details-arrow">→</span>
       </button>
       <div class="details-panel" id="details-panel" hidden></div>
     </section>
@@ -1627,14 +1632,15 @@ function syncAnswerStatus() {
   // Button: "Get Answer" (black when ready) or grey "✓ Answer up to date" until something changes
   if (upToDate) {
     $calcBtn.disabled = true;
-    $calcBtn.textContent = "✓ Answer up to date";
+    $calcBtn.textContent = "✓ Up to date";
     $calcBtn.classList.add("is-current");
   } else {
-    $calcBtn.textContent = "Get Answer";
+    $calcBtn.textContent = lastAnswerSnapshot === null ? "Check Order" : "Re-check Order";
     $calcBtn.classList.remove("is-current");
     const primaryOk = getItem(state.itemId)?.group === "other" || isReady();
     $calcBtn.disabled = !(primaryOk && extraRows.every(r => isRowReady(r.rowState)));
   }
+  if (window.maSyncOrderChrome) window.maSyncOrderChrome();
 }
 function presentAnswer() {
   lastAnswerSnapshot = answerSnapshot();
@@ -2557,57 +2563,146 @@ function renderConfigTrail(rowStates) {
 
 // ── Render the details panel (progressive disclosure) ─────────
 // Only shows reasoning relevant to THIS configuration.
-function renderDetails(rowStates, stdWeeks, expWeeks) {
+function publicTechLabel(label) {
+  return String(label).replace(/\s*\([^)]*\)/g, "").trim();
+}
+
+// Why rush is missing: recompute the row with no techniques. If rush comes back,
+// the techniques are the cause; if it still doesn't, it's the product itself.
+function noRushLine(rowResults) {
+  for (const x of rowResults) {
+    if (x.r.expWeeks !== null && x.r.expWeeks !== undefined) continue;
+    let bare = null;
+    try { bare = computeRow({ ...x.rowState, techniqueIds: new Set() }); } catch (e) {}
+    return (bare && bare.expWeeks !== null && bare.expWeeks !== undefined)
+      ? "Rush \u2014 not available; this decoration technique can't be rushed."
+      : "Rush \u2014 not available for this product.";
+  }
+  return "Rush \u2014 not available for this order.";
+}
+
+function moqText(m) {
+  if (m === null || m === undefined) return "\u2014";
+  return (typeof m === "number") ? m + " pieces" : String(m);
+}
+
+// What the customer could change to get a lower minimum / faster turnaround.
+// Returns null when nothing is switchable (the product itself is made to order).
+function adviceFor(st) {
+  if (!st || !st.overallCustom) return null;
+  if (st.techCustom) return "If you need a lower minimum or a faster turnaround, changing the decoration technique would do it.";
+  if (st.itemCustom && st.itemReason && /color|stripe/i.test(st.itemReason))
+    return "If you need a lower minimum or a faster turnaround, choosing one of our in-stock colors would do it.";
+  return null;
+}
+
+// Built from the same numbers the answer above shows \u2014 never recomputed.
+function buildCustomerMessage(rowResults, stdWeeks, expWeeks) {
+  const L = [];
+  L.push("Here's the timeline if you make the payment by " + formatDate(parseDateLocal(state.paymentDate)) + ":");
+  L.push("");
+  L.push("Standard \u2014 " + stdWeeks + " weeks \u2192 " + formatDate(addProductionWeeks(state.paymentDate, stdWeeks)));
+  if (expWeeks !== null && expWeeks !== undefined) {
+    L.push("Rush \u2014 " + expWeeks + " weeks \u2192 " + formatDate(addProductionWeeks(state.paymentDate, expWeeks)));
+  } else {
+    L.push(noRushLine(rowResults));
+  }
+  L.push("");
+
+  const desc = (x) => {
+    const st = getConfigStatus(x.rowState);
+    const bits = [st.itemLabel];
+    if (x.rowState.productColorName) bits.push("in " + x.rowState.productColorName);
+    if (st.techLabels.length) bits.push("with " + st.techLabels.map(publicTechLabel).join(" + "));
+    return bits.join(" ");
+  };
+
+  // The row that sets the longest lead time \u2014 that's what the explanation is about.
+  const drivers = rowResults.filter(x => x.r.stdWeeks === stdWeeks);
+  const driver  = drivers.find(x => getConfigStatus(x.rowState)?.overallCustom) || drivers[0] || rowResults[0];
+  const dSt     = driver ? getConfigStatus(driver.rowState) : null;
+  const reason  = dSt ? publicTechLabel(dSt.techReasons[0] || dSt.itemReason || "") || null : null;
+
+  if (rowResults.length === 1) {
+    const x = rowResults[0];
+    L.push(reason
+      ? "This timeline is based on your " + desc(x) + ". " + reason + ", so the minimum is " + moqText(x.r.moq) + "."
+      : "This timeline is based on your " + desc(x) + ". The minimum is " + moqText(x.r.moq) + ".");
+  } else {
+    L.push("This timeline is based on:");
+    rowResults.forEach(x => L.push("\u00b7 " + desc(x) + " \u2014 minimum " + moqText(x.r.moq)));
+    if (reason) {
+      L.push("");
+      L.push(reason + ", which is what sets the " + stdWeeks + "-week timeline for the whole order.");
+    }
+  }
+
+  const advice = adviceFor(dSt);
+  if (advice) { L.push(""); L.push(advice); }
+  return L.join("\n");
+}
+
+function renderDetails(rowResults, stdWeeks, expWeeks, orderNotes) {
   const panel = document.getElementById("details-panel");
   panel.innerHTML = "";
 
-  function line(label, value) {
-    const d = document.createElement("div");
-    d.className = "details-line";
-    d.innerHTML = `<span>${label}</span><strong>${value}</strong>`;
-    panel.appendChild(d);
-  }
-  function title(t) {
-    const d = document.createElement("div");
-    d.className = "details-section-title";
-    d.textContent = t;
-    panel.appendChild(d);
-  }
-  function note(t) {
-    const d = document.createElement("div");
-    d.className = "details-note";
-    d.textContent = t;
-    panel.appendChild(d);
-  }
-
-  // Timeline
-  title("How the date was calculated");
-  line("Payment date", formatDate(parseDateLocal(state.paymentDate)));
-  line("Standard delivery lead time", stdWeeks + " weeks");
-  if (expWeeks !== null && expWeeks !== undefined) {
-    line("Rush lead time", expWeeks + " weeks");
-  } else {
-    line("Rush", "Not offered for this configuration");
-  }
-  note("Whole weeks are added as calendar days; weekend arrivals move to Monday. Fractional days skip weekends.");
-  if (rowStates.length > 1) {
-    note("With multiple items, the longest lead time across all items is used.");
-  }
-
-  // Why custom — only if relevant
-  const reasons = [];
-  rowStates.forEach((rs,i) => {
-    const st = getConfigStatus(rs);
-    if (!st) return;
-    const prefix = "Item " + (i+1) + " · " + st.itemLabel + ": ";
-    if (st.itemReason) reasons.push(prefix + st.itemReason);
-    st.techReasons.forEach(r=>reasons.push(prefix+r));
+  // \u2500\u2500 Internal reminders first: they are a precondition for sending \u2500\u2500
+  const internal = [];
+  // Order-level notes (Friday payment, etc.) are already in Important Notes just
+  // above, so only per-item notes repeat here - those live on the collapsed cards.
+  rowResults.forEach(({ rowState }, i) => {
+    itemNotesFor(rowState).forEach(t =>
+      internal.push(rowResults.length > 1 ? "Item " + (i + 1) + " \u00b7 " + t : t));
   });
-  const uniqueReasons = [...new Set(reasons)];
-  if (uniqueReasons.length) {
-    title("Why this is a custom configuration");
-    uniqueReasons.forEach(r => note("\u2022 " + r));
+  const uniqueInternal = [...new Set(internal)];
+  if (uniqueInternal.length) {
+    const box = document.createElement("div");
+    box.className = "details-internal";
+    const h = document.createElement("div");
+    h.className = "details-section-title";
+    h.textContent = "Check before sending";
+    box.appendChild(h);
+    uniqueInternal.forEach(t => {
+      const p = document.createElement("div");
+      p.className = "details-note";
+      p.textContent = "\u2022 " + t;
+      box.appendChild(p);
+    });
+    panel.appendChild(box);
   }
+
+  // \u2500\u2500 The message itself \u2500\u2500
+  const msg  = buildCustomerMessage(rowResults, stdWeeks, expWeeks);
+  const wrap = document.createElement("div");
+  wrap.className = "details-message";
+  const head = document.createElement("div");
+  head.className = "details-message-head";
+  const ttl  = document.createElement("div");
+  ttl.className = "details-message-title";
+  ttl.textContent = "Message to customer";
+  head.appendChild(ttl);
+  const btn  = document.createElement("button");
+  btn.type = "button"; btn.className = "copy-msg-btn"; btn.textContent = "Copy";
+  btn.addEventListener("click", () => {
+    const done = () => { btn.textContent = "Copied"; setTimeout(() => { btn.textContent = "Copy"; }, 1600); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(msg).then(done, () => { legacyCopy(msg); done(); });
+    } else { legacyCopy(msg); done(); }
+  });
+  head.appendChild(btn);
+  const body = document.createElement("div");
+  body.className = "details-message-body";
+  body.textContent = msg;
+  wrap.append(head, body);
+  panel.appendChild(wrap);
+}
+
+function legacyCopy(text) {
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand("copy"); } catch (e) {}
+  ta.remove();
 }
 
 function renderDeliveryTimelines(standard,rush) {
@@ -2636,7 +2731,7 @@ function setDetailsOpen(open) {
   document.getElementById('details-panel').hidden=!open;
   toggle.classList.toggle('open',open);
   toggle.setAttribute('aria-expanded',String(open));
-  toggle.firstChild.textContent=open?'Hide details ':'View details ';
+  toggle.firstChild.textContent=open?'Hide details & message ':'Details & message ';
 }
 
 // ── Compact item cards after Get Answer (single-column / mobile layout) ──
@@ -2782,10 +2877,12 @@ function calculate() {
   let maxExp   = primary.expWeeks;
   let anyNoExp = (primary.expWeeks === null);
   let allMoqs  = [primary.moq];
+  const rowResults = [{ rowState: state, r: primary }];
 
   // ── Merge extra rows ──────────────────────────────────────
   extraRows.forEach(({ rowState }) => {
     const r = computeRow(rowState); if (!r) return;
+    rowResults.push({ rowState, r });
     if (r.stdWeeks > maxStd) maxStd = r.stdWeeks;
     if (r.expWeeks === null) anyNoExp = true;
     else if (r.expWeeks > (maxExp || 0)) maxExp = r.expWeeks;
@@ -2828,14 +2925,42 @@ function calculate() {
   // ── Configuration trail + details ────────────────────────
   const allRowStates = [state, ...extraRows.map(r => r.rowState)];
   renderConfigTrail(allRowStates);
-  renderDetails(allRowStates, maxStd, maxExp);
+  renderDetails(rowResults, maxStd, maxExp, notes);
 
   // Collapse details by default on each new answer
   setDetailsOpen(false);
 
   presentAnswer();
   afterAnswer();
+  renderOrderAlert(rowResults);
 }
+
+// Points sales who jump straight to Delivery & MOQ back to Your order.
+function renderOrderAlert(rowResults) {
+  const el = document.getElementById("order-alert");
+  const multi = rowResults.length > 1;
+  const parts = [];
+  rowResults.forEach(({ rowState }, i) => {
+    const st = getConfigStatus(rowState);
+    const custom = !!(st && st.overallCustom);
+    const n = itemNotesFor(rowState).length;
+    if (!custom && !n) return;
+    const name = multi ? "Item " + (i + 1) : "This item";
+    const bits = [];
+    if (custom) bits.push(name + " is a custom order");
+    if (n) bits.push((custom ? "" : name + " has ") + n + " note" + (n > 1 ? "s" : ""));
+    parts.push(bits.join(" · "));
+  });
+  if (!parts.length) { el.hidden = true; el.textContent = ""; return; }
+  el.innerHTML = "";
+  const t = document.createElement("span"); t.className = "order-alert-text"; t.textContent = parts.join("; ");
+  const a = document.createElement("span"); a.className = "order-alert-link"; a.textContent = "See Your order ↑";
+  el.append(t, a);
+  el.hidden = false;
+}
+document.getElementById("order-alert").addEventListener("click", () => {
+  document.getElementById("order-title").scrollIntoView({ behavior: "smooth", block: "start" });
+});
 
 // ── Patch doReset to clear extra rows ────────────────────────
 document.getElementById("reset-btn").addEventListener("click", () => {
@@ -3601,5 +3726,122 @@ input[type="date"]:focus:not(:focus-visible){
   border-color:#8f8f97;
 }
 </style>
+<style id="v120">
+.delivery-foot{margin-top:8px;font-size:11px;line-height:1.5;color:var(--text-sub)}
+
+.details-internal{border:1px solid #f0d9a8;background:#fffaf0;border-radius:8px;padding:10px 12px;margin-bottom:12px}
+.details-internal .details-section-title{margin:0 0 6px;color:#8a6414}
+.details-internal .details-note{color:#6b5518;font-size:12px;line-height:1.55;margin:0 0 3px}
+.details-internal .details-note:last-child{margin-bottom:0}
+
+.details-message-head{display:flex;justify-content:flex-end;margin-bottom:8px}
+.copy-msg-btn{font:inherit;font-size:12px;font-weight:600;color:var(--accent);
+ background:#fff;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--border));
+ border-radius:6px;padding:5px 14px;cursor:pointer;transition:background .15s}
+.copy-msg-btn:hover{background:color-mix(in srgb,var(--accent) 8%,#fff)}
+.details-message-body{white-space:pre-wrap;font-size:12.5px;line-height:1.65;color:var(--text);
+ background:#fff;border:1px solid var(--border);border-radius:8px;padding:12px}
+
+@media(max-width:700px){
+ .extra-row > .extra-row-header{
+  position:sticky;top:0;z-index:40;
+  margin:-12px -12px 0;padding:12px;
+  background:color-mix(in srgb,var(--accent) 2%,var(--surface));
+  border-radius:var(--radius-lg) var(--radius-lg) 0 0;
+  transition:box-shadow .15s}
+ .extra-row > .extra-row-header.is-stuck{box-shadow:0 3px 10px rgba(24,24,27,.10);border-radius:0}
+ .extra-row > .extra-row-header .remove-row-btn{transition:opacity .15s,visibility .15s}
+ .extra-row > .extra-row-header.is-stuck .remove-row-btn{opacity:0;visibility:hidden}
+ .sticky-sentinel{height:1px;margin-bottom:-1px}
+ .copy-msg-btn{padding:7px 16px}
+}
+</style>
+<script id="v120-sticky">
+(function(){
+ if(!('IntersectionObserver' in window))return;
+ // A 1px sentinel at the top of each card: once it has scrolled past the top
+ // of the viewport, that card's header is pinned \u2014 and the \u2715 is hidden so it
+ // can't be hit by accident mid-scroll.
+ var io=new IntersectionObserver(function(entries){
+  entries.forEach(function(e){
+   var h=e.target.nextElementSibling;
+   if(!h||!h.classList.contains('extra-row-header'))return;
+   h.classList.toggle('is-stuck', !e.isIntersecting && e.boundingClientRect.top < 0);
+  });
+ },{threshold:0});
+ function arm(){
+  document.querySelectorAll('#primary-card, #extra-rows .extra-row').forEach(function(card){
+   var h=card.querySelector(':scope > .extra-row-header'); if(!h)return;
+   if(card.querySelector(':scope > .sticky-sentinel'))return;
+   var sen=document.createElement('div'); sen.className='sticky-sentinel';
+   card.insertBefore(sen,h); io.observe(sen);
+  });
+ }
+ arm();
+ var host=document.getElementById('extra-rows');
+ if(host) new MutationObserver(arm).observe(host,{childList:true});
+})();
+</script>
+<style id="v121">
+/* Message card: title + Copy live inside the card, same style as Check before sending */
+.details-message{background:#fff;border:1px solid var(--border);border-radius:8px;padding:10px 12px 12px}
+.details-message-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.details-message-title{font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--text-sub)}
+.details-message-body{background:transparent;border:0;border-radius:0;padding:0}
+
+/* Your order title + Start over + alert: phone / single-column only */
+.order-title,.start-over-btn,.order-alert{display:none}
+@media(max-width:960px){
+ .order-title:not([hidden]){display:block;font-size:14px;font-weight:700;color:var(--text);margin:0 0 -4px}
+ .start-over-btn:not([hidden]){display:block;margin:12px auto 0;min-height:40px;padding:8px 16px;background:none;border:0;
+   font:inherit;font-size:13px;font-weight:600;color:var(--text-sub);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+ .start-over-btn.is-armed{color:#d52264}
+ #results .results-header .reset-btn{display:none}
+ .order-alert:not([hidden]){display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;text-align:left;
+   padding:10px 12px;border:1px solid #f0d9a8;background:#fffaf0;border-radius:8px;font:inherit;cursor:pointer}
+ .order-alert-text{font-size:12.5px;line-height:1.5;color:#6b5518}
+ .order-alert-link{font-size:12px;font-weight:600;color:#8a6414;text-decoration:underline;text-underline-offset:3px}
+}
+</style>
+<style id="v121-sticky">
+/* Pinned item header: plain white, flush with the card top, same height as before */
+@media(max-width:700px){
+ .extra-row{--cp:20px}
+ .extra-row > .extra-row-header{
+  margin:calc(-1 * var(--cp)) calc(-1 * var(--cp)) 0 !important;
+  padding:12px var(--cp) !important;
+  background:#fff !important;
+  border-radius:8px 8px 0 0 !important}
+ .extra-row > .extra-row-header.is-stuck{border-radius:0 !important}
+}
+@media(max-width:540px){ .extra-row{--cp:14px} }
+/* the sentinel sat in the card's flex flow and added a 20px gap above the header */
+.extra-row > .sticky-sentinel{position:absolute;top:0;left:0;right:0;height:1px;margin:0;pointer-events:none}
+</style>
+<script id="v121-script">
+(function(){
+ var btn=document.getElementById('start-over-btn');
+ var title=document.getElementById('order-title');
+ var timer=null;
+ function disarm(){btn.classList.remove('is-armed');btn.textContent='Start over';clearTimeout(timer);timer=null;}
+ btn.addEventListener('click',function(){
+  if(!btn.classList.contains('is-armed')){
+   btn.classList.add('is-armed');btn.textContent='Tap again to clear all';
+   timer=setTimeout(disarm,3000);return;
+  }
+  disarm();
+  document.getElementById('reset-btn').click();
+  window.scrollTo({top:0,behavior:'smooth'});
+ });
+ window.maSyncOrderChrome=function(){
+  var answered=lastAnswerSnapshot!==null;
+  title.hidden=!answered;
+  btn.hidden=!(answered||state.itemId);
+  if(btn.hidden)disarm();
+  if(!answered){var a=document.getElementById('order-alert');a.hidden=true;}
+ };
+ window.maSyncOrderChrome();
+})();
+</script>
 </body>
 </html>
